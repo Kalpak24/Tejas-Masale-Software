@@ -24,8 +24,8 @@ class TransferTab(QWidget):
         panels_layout = QHBoxLayout()
         panels_layout.setSpacing(20)
         
-        # Left Panel: Godown to Shop Transfer
-        grp_transfer = QGroupBox("Stock Transfer (Godown to Shop)")
+        # Left Panel: Generic Stock Transfer
+        grp_transfer = QGroupBox("Stock Transfer (Between Locations)")
         grp_transfer.setStyleSheet("""
             QGroupBox {
                 background-color: #1e293b;
@@ -45,24 +45,38 @@ class TransferTab(QWidget):
         trans_form = QFormLayout(grp_transfer)
         trans_form.setSpacing(15)
         
-        self.combo_trans_godown = QComboBox()
-        self.combo_trans_shop = QComboBox()
+        self.combo_trans_src_type = QComboBox()
+        self.combo_trans_src_type.addItems(["godown", "shop", "cold storage"])
+        
+        self.combo_trans_src_name = QComboBox()
+        
+        self.combo_trans_tgt_type = QComboBox()
+        self.combo_trans_tgt_type.addItems(["godown", "shop", "cold storage"])
+        
+        self.combo_trans_tgt_name = QComboBox()
+        
         self.combo_trans_product = QComboBox()
         
-        self.lbl_godown_stock = QLabel("Available Stock: -")
-        self.lbl_godown_stock.setStyleSheet("color: #94a3b8; font-style: italic;")
+        self.lbl_src_stock = QLabel("Available Stock: -")
+        self.lbl_src_stock.setStyleSheet("color: #94a3b8; font-style: italic;")
         
         self.num_trans_qty = QSpinBox()
         self.num_trans_qty.setRange(1, 100000)
         
-        # Connections to update stock label
-        self.combo_trans_godown.currentIndexChanged.connect(self.update_godown_stock_label)
-        self.combo_trans_product.currentIndexChanged.connect(self.update_godown_stock_label)
+        # Dynamic drop-downs connections
+        self.combo_trans_src_type.currentTextChanged.connect(self.populate_transfer_sources)
+        self.combo_trans_src_name.currentTextChanged.connect(self.update_transfer_src_stock)
         
-        trans_form.addRow("Source Godown:", self.combo_trans_godown)
-        trans_form.addRow("Target Shop:", self.combo_trans_shop)
-        trans_form.addRow("Product:", self.combo_trans_product)
-        trans_form.addRow("", self.lbl_godown_stock)
+        self.combo_trans_tgt_type.currentTextChanged.connect(self.populate_transfer_targets)
+        
+        self.combo_trans_product.currentTextChanged.connect(self.update_transfer_src_stock)
+        
+        trans_form.addRow("Source Type:", self.combo_trans_src_type)
+        trans_form.addRow("Source Location:", self.combo_trans_src_name)
+        trans_form.addRow("Target Type:", self.combo_trans_tgt_type)
+        trans_form.addRow("Target Location:", self.combo_trans_tgt_name)
+        trans_form.addRow("Product Name:", self.combo_trans_product)
+        trans_form.addRow("", self.lbl_src_stock)
         trans_form.addRow("Quantity to Transfer:", self.num_trans_qty)
         
         btn_do_transfer = QPushButton("Transfer Stock")
@@ -70,8 +84,8 @@ class TransferTab(QWidget):
         btn_do_transfer.clicked.connect(self.execute_transfer)
         trans_form.addRow("", btn_do_transfer)
         
-        # Right Panel: Shop to Customer Sale
-        grp_sale = QGroupBox("Shop Sales (Shop to Customer)")
+        # Right Panel: Sales (From Shop or Cold Storage to Customer)
+        grp_sale = QGroupBox("Sales Log (Out of Locations)")
         grp_sale.setStyleSheet("""
             QGroupBox {
                 background-color: #1e293b;
@@ -91,12 +105,15 @@ class TransferTab(QWidget):
         sale_form = QFormLayout(grp_sale)
         sale_form.setSpacing(15)
         
-        self.combo_sale_shop = QComboBox()
+        self.combo_sale_src_type = QComboBox()
+        self.combo_sale_src_type.addItems(["shop", "cold storage"])
+        
+        self.combo_sale_src_name = QComboBox()
         self.combo_sale_customer = QComboBox()
         self.combo_sale_product = QComboBox()
         
-        self.lbl_shop_stock = QLabel("Available Stock: - | MRP: -")
-        self.lbl_shop_stock.setStyleSheet("color: #94a3b8; font-style: italic;")
+        self.lbl_sale_stock = QLabel("Available Stock: - | MRP: -")
+        self.lbl_sale_stock.setStyleSheet("color: #94a3b8; font-style: italic;")
         
         self.num_sale_qty = QSpinBox()
         self.num_sale_qty.setRange(1, 100000)
@@ -109,13 +126,15 @@ class TransferTab(QWidget):
         self.chk_credit.setChecked(True)
         
         # Connections
-        self.combo_sale_shop.currentIndexChanged.connect(self.update_shop_stock_label)
-        self.combo_sale_product.currentIndexChanged.connect(self.update_shop_stock_label)
+        self.combo_sale_src_type.currentTextChanged.connect(self.populate_sale_sources)
+        self.combo_sale_src_name.currentTextChanged.connect(self.update_sale_stock_label)
+        self.combo_sale_product.currentTextChanged.connect(self.update_sale_stock_label)
         
-        sale_form.addRow("Source Shop:", self.combo_sale_shop)
+        sale_form.addRow("Source Type:", self.combo_sale_src_type)
+        sale_form.addRow("Source Location:", self.combo_sale_src_name)
         sale_form.addRow("Customer:", self.combo_sale_customer)
-        sale_form.addRow("Product:", self.combo_sale_product)
-        sale_form.addRow("", self.lbl_shop_stock)
+        sale_form.addRow("Product Name:", self.combo_sale_product)
+        sale_form.addRow("", self.lbl_sale_stock)
         sale_form.addRow("Quantity:", self.num_sale_qty)
         sale_form.addRow("Selling Price (per item):", self.num_sale_price)
         sale_form.addRow("", self.chk_credit)
@@ -137,129 +156,140 @@ class TransferTab(QWidget):
         self.setLayout(layout)
         
     def load_dropdowns(self):
-        # Disable signals
-        self.combo_trans_godown.blockSignals(True)
-        self.combo_trans_shop.blockSignals(True)
+        # 1. Load products
         self.combo_trans_product.blockSignals(True)
-        self.combo_sale_shop.blockSignals(True)
-        self.combo_sale_customer.blockSignals(True)
         self.combo_sale_product.blockSignals(True)
-        
-        # Clear items
-        self.combo_trans_godown.clear()
-        self.combo_trans_shop.clear()
         self.combo_trans_product.clear()
-        self.combo_sale_shop.clear()
-        self.combo_sale_customer.clear()
         self.combo_sale_product.clear()
+        products = database.get_product_names()
+        self.combo_trans_product.addItems(products)
+        self.combo_sale_product.addItems(products)
+        self.combo_trans_product.blockSignals(False)
+        self.combo_sale_product.blockSignals(False)
         
-        # Load Godowns
-        godowns = database.get_godowns()
-        for g in godowns:
-            self.combo_trans_godown.addItem(g['name'], g['id'])
-            
-        # Load Shops
-        shops = database.get_shops()
-        for s in shops:
-            self.combo_trans_shop.addItem(s['name'], s['id'])
-            self.combo_sale_shop.addItem(s['name'], s['id'])
-            
-        # Load Products
-        products = database.get_products()
-        for p in products:
-            self.combo_trans_product.addItem(p['name'], p['id'])
-            self.combo_sale_product.addItem(p['name'], p['id'])
-            
-        # Load Customers
+        # 2. Load Customers
+        self.combo_sale_customer.blockSignals(True)
+        self.combo_sale_customer.clear()
         customers = database.get_customers()
         for c in customers:
             self.combo_sale_customer.addItem(c['name'], c['id'])
-            
-        # Re-enable signals
-        self.combo_trans_godown.blockSignals(False)
-        self.combo_trans_shop.blockSignals(False)
-        self.combo_trans_product.blockSignals(False)
-        self.combo_sale_shop.blockSignals(False)
         self.combo_sale_customer.blockSignals(False)
-        self.combo_sale_product.blockSignals(False)
         
-        # Trigger updates
-        self.update_godown_stock_label()
-        self.update_shop_stock_label()
+        # 3. Populate sources/targets
+        self.populate_transfer_sources()
+        self.populate_transfer_targets()
+        self.populate_sale_sources()
         
-    def update_godown_stock_label(self):
-        godown_id = self.combo_trans_godown.currentData()
-        prod_id = self.combo_trans_product.currentData()
-        if not godown_id or not prod_id:
-            self.lbl_godown_stock.setText("Available Stock: -")
+    def populate_transfer_sources(self):
+        self.combo_trans_src_name.blockSignals(True)
+        self.combo_trans_src_name.clear()
+        src_type = self.combo_trans_src_type.currentText()
+        names = database.get_location_names(src_type)
+        self.combo_trans_src_name.addItems(names)
+        self.combo_trans_src_name.blockSignals(False)
+        self.update_transfer_src_stock()
+        
+    def populate_transfer_targets(self):
+        self.combo_trans_tgt_name.blockSignals(True)
+        self.combo_trans_tgt_name.clear()
+        tgt_type = self.combo_trans_tgt_type.currentText()
+        names = database.get_location_names(tgt_type)
+        self.combo_trans_tgt_name.addItems(names)
+        self.combo_trans_tgt_name.blockSignals(False)
+
+    def populate_sale_sources(self):
+        self.combo_sale_src_name.blockSignals(True)
+        self.combo_sale_src_name.clear()
+        src_type = self.combo_sale_src_type.currentText()
+        names = database.get_location_names(src_type)
+        self.combo_sale_src_name.addItems(names)
+        self.combo_sale_src_name.blockSignals(False)
+        self.update_sale_stock_label()
+
+    def update_transfer_src_stock(self):
+        src_type = self.combo_trans_src_type.currentText()
+        src_name = self.combo_trans_src_name.currentText()
+        product_name = self.combo_trans_product.currentText()
+        
+        if not src_name or not product_name:
+            self.lbl_src_stock.setText("Available Stock: -")
             return
             
         with database.get_connection() as conn:
             row = conn.execute("""
-                SELECT quantity FROM godown_inventory 
-                WHERE godown_id = ? AND product_id = ?
-            """, (godown_id, prod_id)).fetchone()
+                SELECT quantity FROM inventory 
+                WHERE name = ? AND type = ? AND type_name = ?
+            """, (product_name, src_type, src_name)).fetchone()
             
         qty = row['quantity'] if row else 0
-        self.lbl_godown_stock.setText(f"Available Stock: {qty} items")
+        self.lbl_src_stock.setText(f"Available Stock: {qty} items")
         self.num_trans_qty.setMaximum(max(qty, 1))
 
-    def update_shop_stock_label(self):
-        shop_id = self.combo_sale_shop.currentData()
-        prod_id = self.combo_sale_product.currentData()
-        if not shop_id or not prod_id:
-            self.lbl_shop_stock.setText("Available Stock: - | MRP: -")
+    def update_sale_stock_label(self):
+        src_type = self.combo_sale_src_type.currentText()
+        src_name = self.combo_sale_src_name.currentText()
+        product_name = self.combo_sale_product.currentText()
+        
+        if not src_name or not product_name:
+            self.lbl_sale_stock.setText("Available Stock: - | MRP: -")
             return
             
         with database.get_connection() as conn:
             row = conn.execute("""
-                SELECT quantity, mrp FROM shop_inventory 
-                WHERE shop_id = ? AND product_id = ?
-            """, (shop_id, prod_id)).fetchone()
+                SELECT quantity, mrp FROM inventory 
+                WHERE name = ? AND type = ? AND type_name = ?
+            """, (product_name, src_type, src_name)).fetchone()
             
         qty = row['quantity'] if row else 0
         mrp = row['mrp'] if row else 0.0
         
-        self.lbl_shop_stock.setText(f"Available Stock: {qty} items | MRP: Rs. {mrp:.2f}")
+        self.lbl_sale_stock.setText(f"Available Stock: {qty} items | MRP: Rs. {mrp:.2f}")
         self.num_sale_qty.setMaximum(max(qty, 1))
         self.num_sale_price.setValue(mrp)
         
     def execute_transfer(self):
-        source_id = self.combo_trans_godown.currentData()
-        target_id = self.combo_trans_shop.currentData()
-        product_id = self.combo_trans_product.currentData()
+        src_type = self.combo_trans_src_type.currentText()
+        src_name = self.combo_trans_src_name.currentText()
+        tgt_type = self.combo_trans_tgt_type.currentText()
+        tgt_name = self.combo_trans_tgt_name.currentText()
+        product_name = self.combo_trans_product.currentText()
         qty = self.num_trans_qty.value()
         
-        if not source_id or not target_id or not product_id:
+        if not src_name or not tgt_name or not product_name:
             QMessageBox.warning(self, "Warning", "Please select valid Source, Target, and Product.")
             return
             
-        success, msg = database.transfer_stock("godown", source_id, "shop", target_id, product_id, qty)
+        if src_type == tgt_type and src_name == tgt_name:
+            QMessageBox.warning(self, "Warning", "Source and Target locations cannot be identical.")
+            return
+            
+        success, msg = database.transfer_stock(src_type, src_name, tgt_type, tgt_name, product_name, qty)
         if success:
             QMessageBox.information(self, "Success", msg)
-            self.update_godown_stock_label()
-            self.update_shop_stock_label()
+            self.update_transfer_src_stock()
+            self.update_sale_stock_label()
         else:
             QMessageBox.warning(self, "Error", msg)
 
     def execute_sale(self):
-        shop_id = self.combo_sale_shop.currentData()
+        src_type = self.combo_sale_src_type.currentText()
+        src_name = self.combo_sale_src_name.currentText()
         customer_id = self.combo_sale_customer.currentData()
-        product_id = self.combo_sale_product.currentData()
+        product_name = self.combo_sale_product.currentText()
         qty = self.num_sale_qty.value()
         price = self.num_sale_price.value()
         is_credit = self.chk_credit.isChecked()
         
-        if not shop_id or not customer_id or not product_id:
-            QMessageBox.warning(self, "Warning", "Please select valid Shop, Customer, and Product.")
+        if not src_name or not product_name:
+            QMessageBox.warning(self, "Warning", "Please select valid Source Location and Product.")
             return
             
         success, msg = database.record_sale(
-            shop_id, customer_id, product_id, qty, price, is_credit, 
+            src_type, src_name, customer_id, product_name, qty, price, is_credit, 
             notes=f"Sold at Rs. {price}/item"
         )
         if success:
             QMessageBox.information(self, "Success", msg)
-            self.update_shop_stock_label()
+            self.update_sale_stock_label()
         else:
             QMessageBox.warning(self, "Error", msg)

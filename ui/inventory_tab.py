@@ -8,7 +8,7 @@ class InventoryTab(QWidget):
     def __init__(self):
         super().__init__()
         self.init_ui()
-        self.load_locations()
+        self.load_inventory()
         
     def init_ui(self):
         layout = QVBoxLayout()
@@ -17,221 +17,96 @@ class InventoryTab(QWidget):
         
         # Header Row
         header_layout = QHBoxLayout()
-        header = QLabel("Inventory Management")
+        header = QLabel("Inventory Records")
         header.setStyleSheet("font-size: 24px; font-weight: bold; color: #f8fafc;")
         header_layout.addWidget(header)
         
-        # Action Buttons
-        btn_add_product = QPushButton("Add New Product Catalog")
-        btn_add_product.setObjectName("PrimaryButton")
-        btn_add_product.clicked.connect(self.open_add_product_dialog)
-        
-        btn_add_location = QPushButton("Add Godown/Shop")
-        btn_add_location.clicked.connect(self.open_add_location_dialog)
-        
         header_layout.addStretch()
-        header_layout.addWidget(btn_add_product)
-        header_layout.addWidget(btn_add_location)
+        
+        # Action Buttons
+        btn_add_entry = QPushButton("Add/Update Stock Record")
+        btn_add_entry.setObjectName("PrimaryButton")
+        btn_add_entry.clicked.connect(self.open_add_update_dialog)
+        header_layout.addWidget(btn_add_entry)
+        
+        btn_delete_entry = QPushButton("Delete Selected")
+        btn_delete_entry.setObjectName("DangerButton")
+        btn_delete_entry.clicked.connect(self.delete_selected_record)
+        header_layout.addWidget(btn_delete_entry)
+        
         layout.addLayout(header_layout)
         
-        # Location Selector Row
-        selector_layout = QHBoxLayout()
-        selector_layout.setSpacing(15)
-        
-        selector_layout.addWidget(QLabel("Location Type:"))
-        self.combo_type = QComboBox()
-        self.combo_type.addItems(["Godowns", "Shops"])
-        self.combo_type.currentIndexChanged.connect(self.load_locations)
-        selector_layout.addWidget(self.combo_type)
-        
-        selector_layout.addWidget(QLabel("Location Name:"))
-        self.combo_location = QComboBox()
-        self.combo_location.currentIndexChanged.connect(self.load_inventory)
-        selector_layout.addWidget(self.combo_location)
+        # Filter row
+        filter_layout = QHBoxLayout()
+        filter_layout.addWidget(QLabel("Search / Filter Name:"))
+        self.txt_search = QLineEdit()
+        self.txt_search.setPlaceholderText("Search by product name or location name...")
+        self.txt_search.textChanged.connect(self.load_inventory)
+        filter_layout.addWidget(self.txt_search)
         
         # Refresh Button
         btn_refresh = QPushButton("Refresh")
         btn_refresh.clicked.connect(self.load_inventory)
-        selector_layout.addWidget(btn_refresh)
+        filter_layout.addWidget(btn_refresh)
         
-        selector_layout.addStretch()
-        layout.addLayout(selector_layout)
+        layout.addLayout(filter_layout)
         
-        # Inventory Table
+        # Unified Inventory Table
+        # Structure: name | purchase - price | MRP | Quantity | type | type name
         self.table = QTableWidget()
         self.table.setColumnCount(6)
-        self.table.setHorizontalHeaderLabels(["Product ID", "SKU", "Product Name", "Purchase Price (Rs.)", "MRP (Rs.)", "Quantity"])
+        self.table.setHorizontalHeaderLabels([
+            "name", 
+            "purchase - price", 
+            "MRP", 
+            "Quantity", 
+            "type", 
+            "type name"
+        ])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px;")
-        
-        # Hide ID column
-        self.table.setColumnHidden(0, True)
-        
         layout.addWidget(self.table)
-        
-        # Bottom controls for editing stock
-        edit_layout = QHBoxLayout()
-        btn_edit_stock = QPushButton("Update / Add Stock for Product")
-        btn_edit_stock.setObjectName("PrimaryButton")
-        btn_edit_stock.clicked.connect(self.open_update_stock_dialog)
-        edit_layout.addWidget(btn_edit_stock)
-        edit_layout.addStretch()
-        layout.addLayout(edit_layout)
         
         self.setLayout(layout)
         
-    def load_locations(self):
-        self.combo_location.blockSignals(True)
-        self.combo_location.clear()
-        
-        loc_type = self.combo_type.currentText()
-        if loc_type == "Godowns":
-            locations = database.get_godowns()
-        else:
-            locations = database.get_shops()
-            
-        for loc in locations:
-            self.combo_location.addItem(loc['name'], loc['id'])
-            
-        self.combo_location.blockSignals(False)
-        self.load_inventory()
-        
     def load_inventory(self):
-        loc_id = self.combo_location.currentData()
-        if not loc_id:
-            self.table.setRowCount(0)
-            return
-            
-        loc_type = self.combo_type.currentText()
-        if loc_type == "Godowns":
-            rows = database.get_godown_inventory(loc_id)
-        else:
-            rows = database.get_shop_inventory(loc_id)
-            
         self.table.setRowCount(0)
-        for i, row in enumerate(rows):
-            self.table.insertRow(i)
-            self.table.setItem(i, 0, QTableWidgetItem(str(row['product_id'])))
-            self.table.setItem(i, 1, QTableWidgetItem(str(row['sku'] or 'N/A')))
-            self.table.setItem(i, 2, QTableWidgetItem(str(row['product_name'])))
-            self.table.setItem(i, 3, QTableWidgetItem(f"{row['purchase_price']:.2f}"))
-            self.table.setItem(i, 4, QTableWidgetItem(f"{row['mrp']:.2f}"))
-            self.table.setItem(i, 5, QTableWidgetItem(str(row['quantity'])))
+        rows = database.get_inventory()
+        search_query = self.txt_search.text().strip().lower()
+        
+        filtered_rows = []
+        for r in rows:
+            # Filter matches product name or type name or type
+            if search_query:
+                name = str(r['name']).lower()
+                tname = str(r['type_name']).lower()
+                ttype = str(r['type']).lower()
+                if search_query not in name and search_query not in tname and search_query not in ttype:
+                    continue
+            filtered_rows.append(r)
             
-            # Make fields read-only
+        for i, row in enumerate(filtered_rows):
+            self.table.insertRow(i)
+            self.table.setItem(i, 0, QTableWidgetItem(str(row['name'])))
+            self.table.setItem(i, 1, QTableWidgetItem(f"{row['purchase_price']:.2f}"))
+            self.table.setItem(i, 2, QTableWidgetItem(f"{row['mrp']:.2f}"))
+            self.table.setItem(i, 3, QTableWidgetItem(str(row['quantity'])))
+            self.table.setItem(i, 4, QTableWidgetItem(str(row['type'])))
+            self.table.setItem(i, 5, QTableWidgetItem(str(row['type_name'])))
+            
+            # Make columns read-only
             for col in range(6):
                 self.table.item(i, col).setFlags(Qt.ItemIsSelectable | Qt.ItemIsEnabled)
 
-    def open_add_product_dialog(self):
+    def open_add_update_dialog(self):
         dialog = QDialog(self)
-        dialog.setWindowTitle("Add New Product Catalog")
+        dialog.setWindowTitle("Add or Update Inventory Record")
         dialog_layout = QVBoxLayout(dialog)
         form = QFormLayout()
         
         txt_name = QLineEdit()
-        txt_sku = QLineEdit()
-        txt_desc = QLineEdit()
+        txt_name.setPlaceholderText("e.g. Tejas Haldi Powder 200g")
         
-        form.addRow("Product Name:", txt_name)
-        form.addRow("SKU / Code:", txt_sku)
-        form.addRow("Description:", txt_desc)
-        
-        dialog_layout.addLayout(form)
-        
-        buttons = QHBoxLayout()
-        btn_save = QPushButton("Save")
-        btn_save.setObjectName("PrimaryButton")
-        btn_cancel = QPushButton("Cancel")
-        buttons.addWidget(btn_save)
-        buttons.addWidget(btn_cancel)
-        dialog_layout.addLayout(buttons)
-        
-        def save():
-            name = txt_name.text().strip()
-            sku = txt_sku.text().strip()
-            desc = txt_desc.text().strip()
-            if not name or not sku:
-                QMessageBox.warning(dialog, "Warning", "Name and SKU are required!")
-                return
-            pid = database.add_product(name, sku, desc)
-            if pid:
-                QMessageBox.information(dialog, "Success", f"Product '{name}' added successfully to catalog.")
-                dialog.accept()
-                self.load_inventory()
-            else:
-                QMessageBox.warning(dialog, "Error", "Product or SKU already exists!")
-                
-        btn_save.clicked.connect(save)
-        btn_cancel.clicked.connect(dialog.reject)
-        
-        dialog.exec()
-
-    def open_add_location_dialog(self):
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Add Location")
-        dialog_layout = QVBoxLayout(dialog)
-        form = QFormLayout()
-        
-        combo_loc_type = QComboBox()
-        combo_loc_type.addItems(["Godown", "Shop"])
-        txt_name = QLineEdit()
-        txt_address = QLineEdit()
-        
-        form.addRow("Type:", combo_loc_type)
-        form.addRow("Name:", txt_name)
-        form.addRow("Location/Address:", txt_address)
-        
-        dialog_layout.addLayout(form)
-        
-        buttons = QHBoxLayout()
-        btn_save = QPushButton("Save")
-        btn_save.setObjectName("PrimaryButton")
-        btn_cancel = QPushButton("Cancel")
-        buttons.addWidget(btn_save)
-        buttons.addWidget(btn_cancel)
-        dialog_layout.addLayout(buttons)
-        
-        def save():
-            loc_type = combo_loc_type.currentText().lower()
-            name = txt_name.text().strip()
-            address = txt_address.text().strip()
-            if not name:
-                QMessageBox.warning(dialog, "Warning", "Name is required!")
-                return
-            if loc_type == "godown":
-                res = database.add_godown(name, address)
-            else:
-                res = database.add_shop(name, address)
-                
-            if res:
-                QMessageBox.information(dialog, "Success", f"Location '{name}' added successfully.")
-                dialog.accept()
-                self.load_locations()
-            else:
-                QMessageBox.warning(dialog, "Error", "Location name already exists!")
-                
-        btn_save.clicked.connect(save)
-        btn_cancel.clicked.connect(dialog.reject)
-        
-        dialog.exec()
-
-    def open_update_stock_dialog(self):
-        loc_id = self.combo_location.currentData()
-        if not loc_id:
-            QMessageBox.warning(self, "Warning", "Please select a location first.")
-            return
-            
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Update Stock Levels")
-        dialog_layout = QVBoxLayout(dialog)
-        form = QFormLayout()
-        
-        # Product Selector
-        combo_prods = QComboBox()
-        products = database.get_products()
-        for prod in products:
-            combo_prods.addItem(prod['name'], prod['id'])
-            
         num_purchase = QDoubleSpinBox()
         num_purchase.setRange(0, 100000)
         num_purchase.setSingleStep(5)
@@ -244,37 +119,34 @@ class InventoryTab(QWidget):
         num_qty.setRange(0, 1000000)
         num_qty.setValue(100)
         
-        # Prepopulate values if product selected already exists in this location's table
-        def prod_changed():
-            prod_id = combo_prods.currentData()
-            loc_type = self.combo_type.currentText()
-            # Search table rows for existing product
-            found = False
-            for row in range(self.table.rowCount()):
-                if self.table.item(row, 0).text() == prod_id:
-                    num_purchase.setValue(float(self.table.item(row, 3).text()))
-                    num_mrp.setValue(float(self.table.item(row, 4).text()))
-                    num_qty.setValue(int(self.table.item(row, 5).text()))
-                    found = True
-                    break
-            if not found:
-                num_purchase.setValue(0.0)
-                num_mrp.setValue(0.0)
-                num_qty.setValue(0)
-                
-        combo_prods.currentIndexChanged.connect(prod_changed)
-        if products:
-            prod_changed()
+        combo_type = QComboBox()
+        combo_type.addItems(["godown", "shop"])
+        
+        txt_type_name = QLineEdit()
+        txt_type_name.setPlaceholderText("e.g. Main Godown A, Outlet 1")
+        
+        # If a row is selected in table, pre-fill dialog details
+        selected_ranges = self.table.selectedRanges()
+        if selected_ranges:
+            row = selected_ranges[0].topRow()
+            txt_name.setText(self.table.item(row, 0).text())
+            num_purchase.setValue(float(self.table.item(row, 1).text()))
+            num_mrp.setValue(float(self.table.item(row, 2).text()))
+            num_qty.setValue(int(self.table.item(row, 3).text()))
+            combo_type.setCurrentText(self.table.item(row, 4).text())
+            txt_type_name.setText(self.table.item(row, 5).text())
             
-        form.addRow("Product:", combo_prods)
-        form.addRow("Purchase Price (Rs.):", num_purchase)
-        form.addRow("MRP (Rs.):", num_mrp)
-        form.addRow("Stock Quantity:", num_qty)
+        form.addRow("Product Name (name):", txt_name)
+        form.addRow("Purchase Price (purchase - price):", num_purchase)
+        form.addRow("MRP:", num_mrp)
+        form.addRow("Quantity:", num_qty)
+        form.addRow("Location Type (type):", combo_type)
+        form.addRow("Location Name (type name):", txt_type_name)
         
         dialog_layout.addLayout(form)
         
         buttons = QHBoxLayout()
-        btn_save = QPushButton("Save")
+        btn_save = QPushButton("Save Record")
         btn_save.setObjectName("PrimaryButton")
         btn_cancel = QPushButton("Cancel")
         buttons.addWidget(btn_save)
@@ -282,21 +154,19 @@ class InventoryTab(QWidget):
         dialog_layout.addLayout(buttons)
         
         def save():
-            prod_id = combo_prods.currentData()
-            if not prod_id:
+            name = txt_name.text().strip()
+            purchase = num_purchase.value()
+            mrp = num_mrp.value()
+            qty = num_qty.value()
+            item_type = combo_type.currentText().strip()
+            type_name = txt_type_name.text().strip()
+            
+            if not name or not type_name:
+                QMessageBox.warning(dialog, "Warning", "Product name and Location name are required!")
                 return
-            loc_type = self.combo_type.currentText().lower()
-            # Strip "s" from "godowns" or "shops" to match "godown" or "shop"
-            if loc_type == "godowns":
-                loc_type = "godown"
-            else:
-                loc_type = "shop"
                 
-            database.update_inventory_price_qty(
-                loc_type, loc_id, prod_id, 
-                num_purchase.value(), num_mrp.value(), num_qty.value()
-            )
-            QMessageBox.information(dialog, "Success", "Stock levels updated successfully.")
+            database.update_inventory(name, purchase, mrp, qty, item_type, type_name)
+            QMessageBox.information(dialog, "Success", "Inventory record updated successfully.")
             dialog.accept()
             self.load_inventory()
             
@@ -304,3 +174,23 @@ class InventoryTab(QWidget):
         btn_cancel.clicked.connect(dialog.reject)
         
         dialog.exec()
+
+    def delete_selected_record(self):
+        selected_ranges = self.table.selectedRanges()
+        if not selected_ranges:
+            QMessageBox.warning(self, "Warning", "Please select a record from the table first.")
+            return
+            
+        row = selected_ranges[0].topRow()
+        name = self.table.item(row, 0).text()
+        item_type = self.table.item(row, 4).text()
+        type_name = self.table.item(row, 5).text()
+        
+        reply = QMessageBox.question(self, "Confirm Delete", 
+                                     f"Are you sure you want to delete the inventory record for product '{name}' at {item_type} '{type_name}'?",
+                                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                                     
+        if reply == QMessageBox.Yes:
+            database.delete_inventory_item(name, item_type, type_name)
+            QMessageBox.information(self, "Success", "Record deleted successfully.")
+            self.load_inventory()

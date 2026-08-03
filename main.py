@@ -10,6 +10,7 @@ from ui.inventory_tab import InventoryTab
 from ui.transfer_tab import TransferTab
 from ui.workers_tab import WorkersTab
 from ui.customers_tab import CustomersTab
+from ui.locations_tab import LocationsTab
 from ui.sync_tab import SyncTab
 
 class MainWindow(QMainWindow):
@@ -49,6 +50,7 @@ class MainWindow(QMainWindow):
             ("Dashboard", DashboardTab()),
             ("Inventory Stock", InventoryTab()),
             ("Transfer & Sales", TransferTab()),
+            ("Manage Locations", LocationsTab()),
             ("Worker Salary", WorkersTab()),
             ("Customer Credits", CustomersTab()),
             ("Data Sync & Backup", SyncTab())
@@ -98,6 +100,8 @@ class MainWindow(QMainWindow):
                 selected_tab.load_inventory()
             elif hasattr(selected_tab, "load_dropdowns"):
                 selected_tab.load_dropdowns()
+            elif hasattr(selected_tab, "load_locations"):
+                selected_tab.load_locations()
             elif hasattr(selected_tab, "load_workers"):
                 selected_tab.load_workers()
             elif hasattr(selected_tab, "load_customers"):

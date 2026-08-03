@@ -207,22 +207,12 @@ class DashboardTab(QWidget):
             self.card_worker_salary.lbl_value.setText("Rs. *****")
             self.card_worker_credit.lbl_value.setText("Rs. *****")
         
-        # Load recent transfers into table
+        # Load recent transfers into table (simplified from unified transfers schema)
         with database.get_connection() as conn:
             query = """
-                SELECT t.date, t.source_type, 
-                       CASE WHEN t.source_type = 'godown' THEN (SELECT name FROM godowns WHERE id = t.source_id)
-                            WHEN t.source_type = 'shop' THEN (SELECT name FROM shops WHERE id = t.source_id)
-                            ELSE t.source_id END as source_name,
-                       t.target_type,
-                       CASE WHEN t.target_type = 'godown' THEN (SELECT name FROM godowns WHERE id = t.target_id)
-                            WHEN t.target_type = 'shop' THEN (SELECT name FROM shops WHERE id = t.target_id)
-                            WHEN t.target_type = 'customer' THEN (SELECT name FROM customers WHERE id = t.target_id)
-                            ELSE t.target_id END as target_name,
-                       p.name as product_name, t.quantity
-                FROM stock_transfers t
-                JOIN products p ON t.product_id = p.id
-                ORDER BY t.date DESC LIMIT 8
+                SELECT date, source_type, source_name, target_type, target_name, product_name, quantity
+                FROM stock_transfers
+                ORDER BY date DESC LIMIT 8
             """
             rows = conn.execute(query).fetchall()
             
@@ -239,8 +229,8 @@ class DashboardTab(QWidget):
             
             self.table.setItem(i, 0, QTableWidgetItem(str(row['date'])))
             self.table.setItem(i, 1, QTableWidgetItem(tx_type))
-            self.table.setItem(i, 2, QTableWidgetItem(str(row['source_name'] or 'N/A')))
-            self.table.setItem(i, 3, QTableWidgetItem(str(row['target_name'] or 'N/A')))
+            self.table.setItem(i, 2, QTableWidgetItem(str(row['source_name'])))
+            self.table.setItem(i, 3, QTableWidgetItem(str(row['target_name'])))
             self.table.setItem(i, 4, QTableWidgetItem(str(row['product_name'])))
             self.table.setItem(i, 5, QTableWidgetItem(qty_text))
             
