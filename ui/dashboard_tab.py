@@ -97,6 +97,7 @@ class DashboardTab(QWidget):
         self.table.setHorizontalHeaderLabels(["Date", "Type", "Source Location", "Target / Customer", "Product", "Qty"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px;")
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         layout.addWidget(self.table)
         
         self.setLayout(layout)
@@ -137,7 +138,6 @@ class DashboardTab(QWidget):
 
     def check_unlock(self):
         password = self.txt_pass.text()
-        # Default security PIN: '1234'
         if password == "1234":
             self.is_unlocked = True
             self.remaining_seconds = 120
@@ -207,10 +207,10 @@ class DashboardTab(QWidget):
             self.card_worker_salary.lbl_value.setText("Rs. *****")
             self.card_worker_credit.lbl_value.setText("Rs. *****")
         
-        # Load recent transfers into table (simplified from unified transfers schema)
+        # Load recent transfers into table
         with database.get_connection() as conn:
             query = """
-                SELECT date, source_type, source_name, target_type, target_name, product_name, quantity
+                SELECT date, source_type, source_name, target_type, target_name, product_name, product_type, quantity
                 FROM stock_transfers
                 ORDER BY date DESC LIMIT 8
             """
@@ -227,11 +227,16 @@ class DashboardTab(QWidget):
                 
             qty_text = str(row['quantity']) if self.is_unlocked else "***"
             
+            prod_info = str(row['product_name'])
+            p_type = row['product_type']
+            if p_type:
+                prod_info += f" ({p_type})"
+            
             self.table.setItem(i, 0, QTableWidgetItem(str(row['date'])))
             self.table.setItem(i, 1, QTableWidgetItem(tx_type))
             self.table.setItem(i, 2, QTableWidgetItem(str(row['source_name'])))
             self.table.setItem(i, 3, QTableWidgetItem(str(row['target_name'])))
-            self.table.setItem(i, 4, QTableWidgetItem(str(row['product_name'])))
+            self.table.setItem(i, 4, QTableWidgetItem(prod_info))
             self.table.setItem(i, 5, QTableWidgetItem(qty_text))
             
             # Make items read-only

@@ -134,11 +134,26 @@ QTableWidget {{
     gridline-color: {BORDER_COLOR};
     selection-background-color: rgba(249, 115, 22, 0.2);
     selection-color: {TEXT_COLOR};
+    outline: 0;
 }}
 
 QTableWidget::item {{
     padding: 10px;
     border-bottom: 1px solid {BORDER_COLOR};
+}}
+
+QTableWidget::item:focus {{
+    background-color: rgba(249, 115, 22, 0.2);
+    border: none;
+    outline: none;
+}}
+
+QTableWidget QLineEdit {{
+    background-color: {INPUT_BG};
+    border: 1px solid {ACCENT_ORANGE};
+    border-radius: 0px;
+    padding: 0px 4px;
+    margin: 0px;
 }}
 
 QHeaderView::section {{

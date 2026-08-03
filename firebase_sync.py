@@ -109,14 +109,18 @@ def restore_from_firebase():
         if not backup_data:
             return False, "No backup data found on Firebase."
             
-        # Delete old database and re-init structures
-        if os.path.exists(DB_FILE):
-            os.remove(DB_FILE)
-        init_db()
-        
         with get_connection() as conn:
             cursor = conn.cursor()
-            # Disable foreign keys temporarily during bulk restore to avoid order constraint errors
+            cursor.execute("PRAGMA foreign_keys = OFF;")
+            cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            tables = [r[0] for r in cursor.fetchall() if not r[0].startswith("sqlite_")]
+            for table in tables:
+                cursor.execute(f"DELETE FROM {table};")
+            cursor.execute("PRAGMA foreign_keys = ON;")
+            conn.commit()
+            
+        with get_connection() as conn:
+            cursor = conn.cursor()
             cursor.execute("PRAGMA foreign_keys = OFF;")
             
             for table_name, rows in backup_data.items():

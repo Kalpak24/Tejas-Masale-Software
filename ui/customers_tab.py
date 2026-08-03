@@ -34,6 +34,7 @@ class CustomersTab(QWidget):
         self.table_customers.setHorizontalHeaderLabels(["ID", "Customer Name", "Phone", "Outstanding Credit Balance (Rs.)"])
         self.table_customers.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table_customers.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px;")
+        self.table_customers.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table_customers.setColumnHidden(0, True)
         self.table_customers.itemSelectionChanged.connect(self.customer_selected)
         layout.addWidget(self.table_customers)
@@ -59,6 +60,7 @@ class CustomersTab(QWidget):
         self.table_history.setHorizontalHeaderLabels(["Date", "Type", "Amount (Rs.)", "Notes"])
         self.table_history.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table_history.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px;")
+        self.table_history.setEditTriggers(QTableWidget.NoEditTriggers)
         layout.addWidget(self.table_history)
         
         self.setLayout(layout)

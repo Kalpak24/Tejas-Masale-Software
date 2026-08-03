@@ -1,16 +1,19 @@
 hide prices - pass
+dashboard pass
 dashboard all card list tally
 add cold storage
 inventory management bug
 transfer peritem/ kg
-billing 
-dashboard pass
+data backup
 
 
-
+billing
 item 
 name | P - price | MRP | Quantity | type | type name
 
 according to type shorting 
 
 hourly salary
+
+
+QR - complete data show

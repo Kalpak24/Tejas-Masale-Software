@@ -16,7 +16,18 @@ def init_db():
     
     cursor.execute("PRAGMA foreign_keys = ON;")
     
-    # Locations Table (godowns, shops, cold storage)
+    # System logs table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS system_logs (
+        id TEXT PRIMARY KEY,
+        timestamp TEXT NOT NULL,
+        category TEXT NOT NULL,      -- 'LOCATIONS', 'INVENTORY', 'TRANSFERS', 'SALES', 'WORKERS', 'CUSTOMERS', 'SYNC'
+        action TEXT NOT NULL,
+        details TEXT NOT NULL,
+        operator TEXT DEFAULT 'System'
+    )""")
+    
+    # Locations Table
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS locations (
         id TEXT PRIMARY KEY,
@@ -32,9 +43,10 @@ def init_db():
         purchase_price REAL DEFAULT 0.0,
         mrp REAL DEFAULT 0.0,
         quantity INTEGER DEFAULT 0,
-        type TEXT NOT NULL,          -- 'godown', 'shop', 'cold storage'
-        type_name TEXT NOT NULL,     -- Name from locations
-        PRIMARY KEY (name, type, type_name)
+        product_type TEXT DEFAULT '', -- variety/grade like W-180
+        location_type TEXT NOT NULL,
+        location_name TEXT NOT NULL,
+        PRIMARY KEY (name, product_type, location_type, location_name)
     )""")
     
     cursor.execute("""
@@ -84,6 +96,7 @@ def init_db():
         target_type TEXT NOT NULL,
         target_name TEXT NOT NULL,
         product_name TEXT NOT NULL,
+        product_type TEXT DEFAULT '',
         quantity INTEGER NOT NULL,
         date TEXT NOT NULL,
         notes TEXT
@@ -91,6 +104,121 @@ def init_db():
 
     conn.commit()
     conn.close()
+
+# Activity Logging helper
+def log_activity(category, action, details, operator="System"):
+    try:
+        with get_connection() as conn:
+            conn.execute("""
+                INSERT INTO system_logs (id, timestamp, category, action, details, operator)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                uuid.uuid4().hex,
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                category,
+                action,
+                details,
+                operator
+            ))
+            conn.commit()
+    except Exception as e:
+        print(f"Failed to write log: {e}")
+
+def log_deleted_record(table_name, record):
+    """
+    Appends a deleted database record to a secure, password-protected Excel file
+    'tejas_deleted_data.xlsx'.
+    """
+    import openpyxl
+    from openpyxl.styles.protection import Protection
+    from datetime import datetime
+    
+    file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tejas_deleted_data.xlsx")
+    
+    # 1. Create or load workbook
+    is_new = not os.path.exists(file_path)
+    if is_new:
+        wb = openpyxl.Workbook()
+    else:
+        try:
+            wb = openpyxl.load_workbook(file_path)
+        except Exception:
+            wb = openpyxl.Workbook()
+            is_new = True
+            
+    # 2. Select or create sheet
+    if table_name == "locations":
+        sheet_name = "Deleted Locations"
+        headers = ["ID", "Type", "Location Name", "Address / Details", "Deletion Timestamp"]
+        row_data = [
+            record["id"],
+            record["type"],
+            record["name"],
+            record["address"] or "",
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        ]
+    elif table_name == "inventory":
+        sheet_name = "Deleted Inventory"
+        headers = ["Product Name", "Purchase Price", "MRP", "Quantity", "Variety / Grade", "Location Type", "Location Name", "Deletion Timestamp"]
+        row_data = [
+            record["name"],
+            record["purchase_price"],
+            record["mrp"],
+            record["quantity"],
+            record["product_type"] or "",
+            record["location_type"],
+            record["location_name"],
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        ]
+    else:
+        return
+
+    # Handle sheet setup
+    if is_new:
+        ws = wb.active
+        ws.title = sheet_name
+        ws.append(headers)
+        for col_num in range(1, len(headers) + 1):
+            cell = ws.cell(row=1, column=col_num)
+            cell.font = openpyxl.styles.Font(bold=True)
+    else:
+        if sheet_name not in wb.sheetnames:
+            ws = wb.create_sheet(title=sheet_name)
+            ws.append(headers)
+            for col_num in range(1, len(headers) + 1):
+                cell = ws.cell(row=1, column=col_num)
+                cell.font = openpyxl.styles.Font(bold=True)
+        else:
+            ws = wb[sheet_name]
+            
+    # 3. Append row
+    ws.append(row_data)
+    
+    # 4. Lock all cells and enable protection on the sheet
+    ws.protection.sheet = True
+    ws.protection.password = "1234"
+    ws.protection.enable()
+    
+    # Set lock style for every cell in the worksheet
+    for row in ws.iter_rows():
+        for cell in row:
+            cell.protection = Protection(locked=True)
+            
+    # Autofit columns
+    for col in ws.columns:
+        max_len = max(len(str(cell.value or '')) for cell in col)
+        col_letter = openpyxl.utils.get_column_letter(col[0].column)
+        ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
+        
+    # 5. Save
+    try:
+        wb.save(file_path)
+    except Exception as e:
+        print(f"Error saving deleted records Excel: {e}")
+
+def get_system_logs():
+    with get_connection() as conn:
+        return conn.execute("SELECT * FROM system_logs ORDER BY timestamp DESC").fetchall()
 
 # Locations CRUD
 def get_locations():
@@ -104,56 +232,80 @@ def add_location(item_type, name, address=""):
             conn.execute("INSERT INTO locations (id, type, name, address) VALUES (?, ?, ?, ?)", 
                          (lid, item_type, name, address))
             conn.commit()
+            log_activity("LOCATIONS", "Location Created", f"Added {item_type} '{name}' at {address or 'N/A'}")
             return lid
         except sqlite3.IntegrityError:
             return None
 
 def update_location(loc_id, item_type, name, address=""):
+    # Fetch old name for logging
+    old_name = ""
+    with get_connection() as conn:
+        row = conn.execute("SELECT name FROM locations WHERE id = ?", (loc_id,)).fetchone()
+        if row:
+            old_name = row['name']
+            
     with get_connection() as conn:
         try:
             conn.execute("UPDATE locations SET type = ?, name = ?, address = ? WHERE id = ?", 
                          (item_type, name, address, loc_id))
             conn.commit()
+            log_activity("LOCATIONS", "Location Updated", f"Updated location '{old_name}' -> type: {item_type}, name: {name}, address: {address}")
             return True
         except sqlite3.IntegrityError:
             return False
 
 def delete_location(loc_id):
     with get_connection() as conn:
-        conn.execute("DELETE FROM locations WHERE id = ?", (loc_id,))
-        conn.commit()
+        row = conn.execute("SELECT * FROM locations WHERE id = ?", (loc_id,)).fetchone()
+        if row:
+            log_deleted_record("locations", row)
+            old_name = f"{row['type']} '{row['name']}'"
+            conn.execute("DELETE FROM locations WHERE id = ?", (loc_id,))
+            conn.commit()
+            log_activity("LOCATIONS", "Location Deleted", f"Deleted {old_name}")
 
 # Inventory CRUD
 def get_inventory():
     with get_connection() as conn:
-        return conn.execute("SELECT * FROM inventory ORDER BY type, type_name, name").fetchall()
+        return conn.execute("SELECT * FROM inventory ORDER BY location_type, location_name, name").fetchall()
 
-def update_inventory(name, purchase_price, mrp, quantity, item_type, type_name):
+def update_inventory(name, purchase_price, mrp, quantity, product_type, location_type, location_name):
     with get_connection() as conn:
         exists = conn.execute("""
-            SELECT 1 FROM inventory 
-            WHERE name = ? AND type = ? AND type_name = ?
-        """, (name, item_type, type_name)).fetchone()
+            SELECT quantity FROM inventory 
+            WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+        """, (name, product_type, location_type, location_name)).fetchone()
         
         if exists:
+            old_qty = exists['quantity']
             conn.execute("""
                 UPDATE inventory SET purchase_price = ?, mrp = ?, quantity = ?
-                WHERE name = ? AND type = ? AND type_name = ?
-            """, (purchase_price, mrp, quantity, name, item_type, type_name))
+                WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+            """, (purchase_price, mrp, quantity, name, product_type, location_type, location_name))
+            log_activity("INVENTORY", "Stock Updated", f"Updated stock for '{name}' ({product_type}) at {location_type} '{location_name}'. Qty changed from {old_qty} to {quantity}. P-Price: Rs.{purchase_price}, MRP: Rs.{mrp}")
         else:
             conn.execute("""
-                INSERT INTO inventory (name, purchase_price, mrp, quantity, type, type_name)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (name, purchase_price, mrp, quantity, item_type, type_name))
+                INSERT INTO inventory (name, purchase_price, mrp, quantity, product_type, location_type, location_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (name, purchase_price, mrp, quantity, product_type, location_type, location_name))
+            log_activity("INVENTORY", "Stock Created", f"Added new stock record: {quantity} items of '{name}' ({product_type}) in {location_type} '{location_name}'. P-Price: Rs.{purchase_price}, MRP: Rs.{mrp}")
         conn.commit()
 
-def delete_inventory_item(name, item_type, type_name):
+def delete_inventory_item(name, product_type, location_type, location_name):
     with get_connection() as conn:
-        conn.execute("""
-            DELETE FROM inventory 
-            WHERE name = ? AND type = ? AND type_name = ?
-        """, (name, item_type, type_name))
-        conn.commit()
+        row = conn.execute("""
+            SELECT * FROM inventory 
+            WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+        """, (name, product_type, location_type, location_name)).fetchone()
+        if row:
+            log_deleted_record("inventory", row)
+            conn.execute("""
+                DELETE FROM inventory 
+                WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+            """, (name, product_type, location_type, location_name))
+            conn.commit()
+            log_activity("INVENTORY", "Stock Deleted", f"Deleted inventory record: '{name}' ({product_type}) from {location_type} '{location_name}'")
 
 # Helper queries
 def get_location_names(item_type):
@@ -163,11 +315,16 @@ def get_location_names(item_type):
 
 def get_product_names():
     with get_connection() as conn:
-        rows = conn.execute("SELECT DISTINCT name FROM inventory").fetchall()
+        rows = conn.execute("SELECT DISTINCT name FROM inventory ORDER BY name").fetchall()
         return [r['name'] for r in rows]
 
+def get_product_types(product_name):
+    with get_connection() as conn:
+        rows = conn.execute("SELECT DISTINCT product_type FROM inventory WHERE name = ?", (product_name,)).fetchall()
+        return [r['product_type'] for r in rows]
+
 # Transfer logic (supports godown, shop, cold storage)
-def transfer_stock(source_type, source_name, target_type, target_name, product_name, quantity, operator="System"):
+def transfer_stock(source_type, source_name, target_type, target_name, product_name, product_type, quantity, operator="System"):
     if quantity <= 0:
         return False, "Quantity must be greater than zero."
         
@@ -177,8 +334,8 @@ def transfer_stock(source_type, source_name, target_type, target_name, product_n
         # 1. Check source stock
         src_stock = cursor.execute("""
             SELECT quantity, purchase_price, mrp FROM inventory 
-            WHERE name = ? AND type = ? AND type_name = ?
-        """, (product_name, source_type, source_name)).fetchone()
+            WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+        """, (product_name, product_type, source_type, source_name)).fetchone()
         
         if not src_stock or src_stock['quantity'] < quantity:
             avail = src_stock['quantity'] if src_stock else 0
@@ -190,38 +347,39 @@ def transfer_stock(source_type, source_name, target_type, target_name, product_n
         # 2. Subtract from source
         cursor.execute("""
             UPDATE inventory SET quantity = quantity - ? 
-            WHERE name = ? AND type = ? AND type_name = ?
-        """, (quantity, product_name, source_type, source_name))
+            WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+        """, (quantity, product_name, product_type, source_type, source_name))
         
         # 3. Add to target
         tgt_stock = cursor.execute("""
             SELECT 1 FROM inventory 
-            WHERE name = ? AND type = ? AND type_name = ?
-        """, (product_name, target_type, target_name)).fetchone()
+            WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+        """, (product_name, product_type, target_type, target_name)).fetchone()
         
         if tgt_stock:
             cursor.execute("""
                 UPDATE inventory SET quantity = quantity + ? 
-                WHERE name = ? AND type = ? AND type_name = ?
-            """, (quantity, product_name, target_type, target_name))
+                WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+            """, (quantity, product_name, product_type, target_type, target_name))
         else:
             cursor.execute("""
-                INSERT INTO inventory (name, purchase_price, mrp, quantity, type, type_name)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (product_name, purchase_price, mrp, quantity, target_type, target_name))
+                INSERT INTO inventory (name, purchase_price, mrp, quantity, product_type, location_type, location_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (product_name, purchase_price, mrp, quantity, product_type, target_type, target_name))
             
         # 4. Log transfer
         cursor.execute("""
-            INSERT INTO stock_transfers (id, source_type, source_name, target_type, target_name, product_name, quantity, date, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (uuid.uuid4().hex, source_type, source_name, target_type, target_name, product_name, quantity,
+            INSERT INTO stock_transfers (id, source_type, source_name, target_type, target_name, product_name, product_type, quantity, date, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (uuid.uuid4().hex, source_type, source_name, target_type, target_name, product_name, product_type, quantity,
               datetime.now().strftime("%Y-%m-%d %H:%M:%S"), f"Transferred by {operator}"))
               
         conn.commit()
+        log_activity("TRANSFERS", "Stock Transferred", f"Moved {quantity} of '{product_name}' ({product_type}) from {source_type} '{source_name}' to {target_type} '{target_name}' (Operator: {operator})")
         return True, "Transfer completed successfully."
 
 # Sales logic (Shop/Cold Storage to Customer)
-def record_sale(source_type, source_name, customer_id, product_name, quantity, sell_price, is_credit=True, notes=""):
+def record_sale(source_type, source_name, customer_id, product_name, product_type, quantity, sell_price, is_credit=True, notes=""):
     if quantity <= 0:
         return False, "Quantity must be greater than zero."
         
@@ -231,8 +389,8 @@ def record_sale(source_type, source_name, customer_id, product_name, quantity, s
         # Check source stock
         stock = cursor.execute("""
             SELECT quantity, purchase_price FROM inventory 
-            WHERE name = ? AND type = ? AND type_name = ?
-        """, (product_name, source_type, source_name)).fetchone()
+            WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+        """, (product_name, product_type, source_type, source_name)).fetchone()
         
         if not stock or stock['quantity'] < quantity:
             avail = stock['quantity'] if stock else 0
@@ -241,8 +399,8 @@ def record_sale(source_type, source_name, customer_id, product_name, quantity, s
         # Subtract stock
         cursor.execute("""
             UPDATE inventory SET quantity = quantity - ? 
-            WHERE name = ? AND type = ? AND type_name = ?
-        """, (quantity, product_name, source_type, source_name))
+            WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+        """, (quantity, product_name, product_type, source_type, source_name))
         
         total_amount = sell_price * quantity
         
@@ -254,9 +412,9 @@ def record_sale(source_type, source_name, customer_id, product_name, quantity, s
                 customer_name = cust['name']
                 
         cursor.execute("""
-            INSERT INTO stock_transfers (id, source_type, source_name, target_type, target_name, product_name, quantity, date, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (uuid.uuid4().hex, source_type, source_name, "customer", customer_name, product_name, quantity,
+            INSERT INTO stock_transfers (id, source_type, source_name, target_type, target_name, product_name, product_type, quantity, date, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (uuid.uuid4().hex, source_type, source_name, "customer", customer_name, product_name, product_type, quantity,
               datetime.now().strftime("%Y-%m-%d %H:%M:%S"), f"Sale. Price: {sell_price}, Total: {total_amount}"))
               
         # Record credit transactions
@@ -273,6 +431,7 @@ def record_sale(source_type, source_name, customer_id, product_name, quantity, s
                   datetime.now().strftime("%Y-%m-%d %H:%M:%S"), f"Purchase from {source_name}. {notes}"))
                   
         conn.commit()
+        log_activity("SALES", "Sale Logged", f"Sold {quantity} of '{product_name}' ({product_type}) from {source_type} '{source_name}' to customer '{customer_name}' at Rs.{sell_price}/item/kg (Total: Rs.{total_amount}). Credit: {is_credit}")
         return True, "Sale recorded successfully."
 
 # Workers
@@ -287,6 +446,7 @@ def add_worker(name, phone, salary_rate):
             conn.execute("INSERT INTO workers (id, name, phone, salary_rate, salary_balance) VALUES (?, ?, ?, ?, 0.0)", 
                          (wid, name, phone, salary_rate))
             conn.commit()
+            log_activity("WORKERS", "Worker Registered", f"Registered worker '{name}' with monthly salary rate Rs.{salary_rate}")
             return wid
         except sqlite3.IntegrityError:
             return None
@@ -295,6 +455,13 @@ def record_worker_transaction(worker_id, tx_type, amount, notes=""):
     if amount <= 0:
         return False, "Amount must be positive."
         
+    # Get name for logs
+    wname = ""
+    with get_connection() as conn:
+        row = conn.execute("SELECT name FROM workers WHERE id = ?", (worker_id,)).fetchone()
+        if row:
+            wname = row['name']
+            
     with get_connection() as conn:
         cursor = conn.cursor()
         balance_change = amount if tx_type == "Salary Credit" else -amount
@@ -311,6 +478,7 @@ def record_worker_transaction(worker_id, tx_type, amount, notes=""):
               datetime.now().strftime("%Y-%m-%d %H:%M:%S"), notes))
               
         conn.commit()
+        log_activity("WORKERS", "Worker Balance Updated", f"Logged worker transaction '{tx_type}' for {wname or 'Unknown'} - Amount: Rs.{amount}. Notes: {notes or 'N/A'}")
         return True, "Transaction recorded successfully."
 
 def get_worker_transactions(worker_id=None):
@@ -343,6 +511,7 @@ def add_customer(name, phone):
             conn.execute("INSERT INTO customers (id, name, phone, credit_balance) VALUES (?, ?, ?, 0.0)", 
                          (cid, name, phone))
             conn.commit()
+            log_activity("CUSTOMERS", "Customer Registered", f"Registered customer '{name}', Phone: {phone or 'N/A'}")
             return cid
         except sqlite3.IntegrityError:
             return None
@@ -351,6 +520,12 @@ def record_customer_payment(customer_id, amount, notes=""):
     if amount <= 0:
         return False, "Amount must be positive."
         
+    cname = ""
+    with get_connection() as conn:
+        row = conn.execute("SELECT name FROM customers WHERE id = ?", (customer_id,)).fetchone()
+        if row:
+            cname = row['name']
+            
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
@@ -365,6 +540,7 @@ def record_customer_payment(customer_id, amount, notes=""):
               datetime.now().strftime("%Y-%m-%d %H:%M:%S"), notes))
               
         conn.commit()
+        log_activity("CUSTOMERS", "Payment Received", f"Received payment of Rs.{amount} from customer '{cname or 'Unknown'}'. Notes: {notes or 'N/A'}")
         return True, "Payment recorded successfully."
 
 def get_customer_transactions(customer_id=None):
@@ -389,12 +565,12 @@ def get_customer_transactions(customer_id=None):
 def get_dashboard_stats():
     stats = {}
     with get_connection() as conn:
-        stats['total_products'] = conn.execute("SELECT COUNT(DISTINCT name) FROM inventory").fetchone()[0]
+        stats['total_products'] = conn.execute("SELECT COUNT(DISTINCT name || '||' || product_type) FROM inventory").fetchone()[0]
         
         # Godown valuation
         godown_info = conn.execute("""
             SELECT SUM(quantity) as total_qty, SUM(quantity * purchase_price) as total_val 
-            FROM inventory WHERE type = 'godown'
+            FROM inventory WHERE location_type = 'godown'
         """).fetchone()
         stats['godown_qty'] = godown_info['total_qty'] or 0
         stats['godown_val'] = godown_info['total_val'] or 0.0
@@ -402,7 +578,7 @@ def get_dashboard_stats():
         # Shop valuation
         shop_info = conn.execute("""
             SELECT SUM(quantity) as total_qty, SUM(quantity * mrp) as total_val 
-            FROM inventory WHERE type = 'shop'
+            FROM inventory WHERE location_type = 'shop'
         """).fetchone()
         stats['shop_qty'] = shop_info['total_qty'] or 0
         stats['shop_val'] = shop_info['total_val'] or 0.0

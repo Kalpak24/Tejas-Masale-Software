@@ -34,6 +34,7 @@ class WorkersTab(QWidget):
         self.table_workers.setHorizontalHeaderLabels(["ID", "Name", "Phone", "Monthly Salary Rate (Rs.)", "Current Balance (Rs.)"])
         self.table_workers.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table_workers.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px;")
+        self.table_workers.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table_workers.setColumnHidden(0, True)
         self.table_workers.itemSelectionChanged.connect(self.worker_selected)
         layout.addWidget(self.table_workers)
@@ -68,6 +69,7 @@ class WorkersTab(QWidget):
         self.table_history.setHorizontalHeaderLabels(["Date", "Type", "Amount (Rs.)", "Notes"])
         self.table_history.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table_history.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px;")
+        self.table_history.setEditTriggers(QTableWidget.NoEditTriggers)
         layout.addWidget(self.table_history)
         
         self.setLayout(layout)

@@ -2,12 +2,13 @@ import pandas as pd
 import sqlite3
 import os
 import uuid
+import database
 from database import DB_FILE, get_connection, init_db
 
 def export_to_excel(file_path):
     """
     Exports the SQLite database to an Excel sheet.
-    Inventory is exported in the requested schema: name | purchase - price | MRP | Quantity | type | type name
+    Inventory is exported in the requested schema: name | P - price | MRP | Quantity | type | location type | location name
     """
     with get_connection() as conn:
         # 1. Locations Table
@@ -16,11 +17,12 @@ def export_to_excel(file_path):
         # 2. Unified Inventory Table
         df_inventory = pd.read_sql_query("""
             SELECT name, 
-                   purchase_price as [purchase - price], 
+                   purchase_price as [P - price], 
                    mrp as [MRP], 
                    quantity as [Quantity], 
-                   type, 
-                   type_name as [type name] 
+                   product_type as [type], 
+                   location_type as [location type],
+                   location_name as [location name]
             FROM inventory
         """, conn)
         
@@ -44,9 +46,17 @@ def export_to_excel(file_path):
         df_transfers = pd.read_sql_query("""
             SELECT source_type as [Src Type], source_name as [Source Location],
                    target_type as [Tgt Type], target_name as [Target / Customer],
-                   product_name as [Product], quantity as [Quantity], date as [Date], notes as [Notes]
+                   product_name as [Product], product_type as [Prod Type],
+                   quantity as [Quantity], date as [Date], notes as [Notes]
             FROM stock_transfers
             ORDER BY date DESC
+        """, conn)
+        
+        # 4. System Logs Table
+        df_logs = pd.read_sql_query("""
+            SELECT timestamp as [Timestamp], category as [Category], action as [Action], details as [Details], operator as [Operator]
+            FROM system_logs
+            ORDER BY timestamp DESC
         """, conn)
 
     with pd.ExcelWriter(file_path, engine='openpyxl') as writer:
@@ -57,6 +67,7 @@ def export_to_excel(file_path):
         df_worker_txs.to_excel(writer, sheet_name='Worker Transactions', index=False)
         df_customers.to_excel(writer, sheet_name='Customers', index=False)
         df_customer_txs.to_excel(writer, sheet_name='Customer Transactions', index=False)
+        df_logs.to_excel(writer, sheet_name='System Logs', index=False)
 
     # Style columns (autofit width)
     import openpyxl
@@ -85,11 +96,22 @@ def import_from_excel(file_path):
         
         df_workers = pd.read_excel(file_path, sheet_name='Workers') if 'Workers' in xls.sheet_names else None
         df_customers = pd.read_excel(file_path, sheet_name='Customers') if 'Customers' in xls.sheet_names else None
+        df_logs = pd.read_excel(file_path, sheet_name='System Logs') if 'System Logs' in xls.sheet_names else None
         
-        # Reset local DB
-        if os.path.exists(DB_FILE):
-            os.remove(DB_FILE)
-        init_db()
+        # Reset local DB contents safely (no file deletion to prevent Windows file locks)
+        with get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("PRAGMA foreign_keys = OFF;")
+            cursor.execute("DELETE FROM inventory;")
+            cursor.execute("DELETE FROM locations;")
+            cursor.execute("DELETE FROM workers;")
+            cursor.execute("DELETE FROM worker_transactions;")
+            cursor.execute("DELETE FROM customers;")
+            cursor.execute("DELETE FROM customer_transactions;")
+            cursor.execute("DELETE FROM stock_transfers;")
+            cursor.execute("DELETE FROM system_logs;")
+            cursor.execute("PRAGMA foreign_keys = ON;")
+            conn.commit()
         
         with get_connection() as conn:
             cursor = conn.cursor()
@@ -110,15 +132,16 @@ def import_from_excel(file_path):
             # Load Inventory
             for _, r in df_inv.iterrows():
                 cursor.execute("""
-                    INSERT OR REPLACE INTO inventory (name, purchase_price, mrp, quantity, type, type_name)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT OR REPLACE INTO inventory (name, purchase_price, mrp, quantity, product_type, location_type, location_name)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, (
                     str(r.get('name', '')),
-                    float(r.get('purchase - price', 0.0)),
+                    float(r.get('P - price', 0.0)),
                     float(r.get('MRP', 0.0)),
                     int(r.get('Quantity', 0)),
                     str(r.get('type', '')),
-                    str(r.get('type name', ''))
+                    str(r.get('location type', '')),
+                    str(r.get('location name', ''))
                 ))
                 
             # Load Workers
@@ -148,8 +171,24 @@ def import_from_excel(file_path):
                         float(r.get('Credit Balance', 0.0))
                     ))
                     
+            # Load Logs
+            if df_logs is not None:
+                for _, r in df_logs.iterrows():
+                    cursor.execute("""
+                        INSERT OR REPLACE INTO system_logs (id, timestamp, category, action, details, operator)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    """, (
+                        uuid.uuid4().hex,
+                        str(r.get('Timestamp', '')),
+                        str(r.get('Category', '')),
+                        str(r.get('Action', '')),
+                        str(r.get('Details', '')),
+                        str(r.get('Operator', 'System'))
+                    ))
+                    
             conn.commit()
             
+        database.log_activity("SYNC", "Import from Excel", "Imported databases and system audit logs from spreadsheet backup.")
         return True, "Inventory and database successfully imported from Excel."
     except Exception as e:
         return False, f"Import failed: {str(e)}"

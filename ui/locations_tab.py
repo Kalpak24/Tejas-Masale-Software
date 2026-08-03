@@ -76,6 +76,7 @@ class LocationsTab(QWidget):
         self.table.setHorizontalHeaderLabels(["Type", "Location Name", "Address / Details"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px;")
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self.fill_form_from_selection)
         left_col.addWidget(self.table)
         

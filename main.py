@@ -12,6 +12,7 @@ from ui.workers_tab import WorkersTab
 from ui.customers_tab import CustomersTab
 from ui.locations_tab import LocationsTab
 from ui.sync_tab import SyncTab
+from ui.logs_tab import LogsTab
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -53,7 +54,8 @@ class MainWindow(QMainWindow):
             ("Manage Locations", LocationsTab()),
             ("Worker Salary", WorkersTab()),
             ("Customer Credits", CustomersTab()),
-            ("Data Sync & Backup", SyncTab())
+            ("Data Sync & Backup", SyncTab()),
+            ("Activity Logs", LogsTab())
         ]
         
         # Content Stacked Widget
@@ -108,6 +110,8 @@ class MainWindow(QMainWindow):
                 selected_tab.load_customers()
             elif hasattr(selected_tab, "load_firebase_settings"):
                 selected_tab.load_firebase_settings()
+            elif hasattr(selected_tab, "refresh_logs"):
+                selected_tab.refresh_logs()
                 
         return callback
 
@@ -118,5 +122,5 @@ if __name__ == "__main__":
     app.setStyleSheet(QSS_STYLE)
     
     window = MainWindow()
-    window.show()
+    window.showMaximized()
     sys.exit(app.exec())
