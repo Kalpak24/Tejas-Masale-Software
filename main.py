@@ -1,126 +1,484 @@
 import sys
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, 
-                             QVBoxLayout, QPushButton, QStackedWidget, QLabel, QFrame)
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QIcon
+import os
+import uvicorn
+import webbrowser
+import subprocess
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Query
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from typing import Optional
 
-from ui.styles import QSS_STYLE
-from ui.dashboard_tab import DashboardTab
-from ui.inventory_tab import InventoryTab
-from ui.transfer_tab import TransferTab
-from ui.workers_tab import WorkersTab
-from ui.customers_tab import CustomersTab
-from ui.locations_tab import LocationsTab
-from ui.sync_tab import SyncTab
-from ui.logs_tab import LogsTab
+# Import local backend modules
+import database
+import excel_sync
+import firebase_sync
 
-class MainWindow(QMainWindow):
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle("Tejas Masale ERP - Inventory Management System")
-        self.resize(1100, 750)
-        self.init_ui()
-        
-    def init_ui(self):
-        # Central widget
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        
-        # Main layout: Horizontal (Sidebar + Content Area)
-        main_layout = QHBoxLayout(central_widget)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-        
-        # Sidebar Frame
-        self.sidebar = QFrame()
-        self.sidebar.setObjectName("SidebarFrame")
-        self.sidebar.setFixedWidth(240)
-        sidebar_layout = QVBoxLayout(self.sidebar)
-        sidebar_layout.setContentsMargins(15, 25, 15, 25)
-        sidebar_layout.setSpacing(10)
-        
-        # App Title / Brand
-        lbl_brand = QLabel("TEJAS MASALE")
-        lbl_brand.setStyleSheet("font-size: 20px; font-weight: bold; color: #f97316; margin-bottom: 20px; text-align: center;")
-        lbl_brand.setAlignment(Qt.AlignCenter)
-        sidebar_layout.addWidget(lbl_brand)
-        
-        # Nav Buttons list
-        self.nav_buttons = []
-        self.tabs = [
-            ("Dashboard", DashboardTab()),
-            ("Inventory Stock", InventoryTab()),
-            ("Transfer & Sales", TransferTab()),
-            ("Manage Locations", LocationsTab()),
-            ("Worker Salary", WorkersTab()),
-            ("Customer Credits", CustomersTab()),
-            ("Data Sync & Backup", SyncTab()),
-            ("Activity Logs", LogsTab())
-        ]
-        
-        # Content Stacked Widget
-        self.content_stack = QStackedWidget()
-        
-        for idx, (name, tab_widget) in enumerate(self.tabs):
-            # Create Nav Button
-            btn = QPushButton(name)
-            btn.setObjectName("NavButton")
-            btn.setCheckable(True)
-            btn.setAutoExclusive(True)
-            btn.clicked.connect(self.make_switch_tab_callback(idx))
+app = FastAPI(title="Tejas Masale ERP System")
+
+# Ensure temp directory exists
+os.makedirs(os.path.join(os.path.dirname(os.path.abspath(__file__)), "temp"), exist_ok=True)
+
+# Define request schemas
+class InventoryRecord(BaseModel):
+    name: str
+    purchase_price: float
+    mrp: float
+    quantity: int
+    product_type: str
+    location_type: str
+    location_name: str
+
+class InventoryDelete(BaseModel):
+    name: str
+    product_type: str
+    location_type: str
+    location_name: str
+
+class LocationPayload(BaseModel):
+    type: str
+    name: str
+    address: Optional[str] = ""
+
+class WorkerPayload(BaseModel):
+    name: str
+    phone: Optional[str] = ""
+    salary_rate: float
+
+class WorkerTxPayload(BaseModel):
+    type: str
+    amount: float
+    notes: Optional[str] = ""
+
+class CustomerPayload(BaseModel):
+    name: str
+    phone: Optional[str] = ""
+
+class CustomerPaymentPayload(BaseModel):
+    amount: float
+    notes: Optional[str] = ""
+
+class TransferPayload(BaseModel):
+    source_type: str
+    source_name: str
+    target_type: str
+    target_name: str
+    product_name: str
+    product_type: str
+    quantity: int
+
+class SalePayload(BaseModel):
+    source_type: str
+    source_name: str
+    customer_id: str
+    product_name: str
+    product_type: str
+    quantity: int
+    sell_price: float
+    is_credit: bool
+
+# ==========================================
+# API Routes
+# ==========================================
+
+# Dashboard Stats
+@app.get("/api/stats")
+def get_stats():
+    try:
+        return database.get_dashboard_stats()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Recent Activity Log (Transfers / Sales)
+@app.get("/api/recent-transfers")
+def get_recent_transfers():
+    try:
+        with database.get_connection() as conn:
+            query = """
+                SELECT date, source_type, source_name, target_type, target_name, product_name, product_type, quantity, notes
+                FROM stock_transfers
+                ORDER BY date DESC LIMIT 8
+            """
+            rows = conn.execute(query).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Inventory CRUD
+@app.get("/api/inventory")
+def get_inventory_records():
+    try:
+        rows = database.get_inventory()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/inventory")
+def add_update_inventory(record: InventoryRecord):
+    try:
+        database.update_inventory(
+            record.name,
+            record.purchase_price,
+            record.mrp,
+            record.quantity,
+            record.product_type,
+            record.location_type,
+            record.location_name
+        )
+        return {"status": "success", "message": "Inventory record saved successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/inventory")
+def delete_inventory(record: InventoryDelete):
+    try:
+        database.delete_inventory_item(
+            record.name,
+            record.product_type,
+            record.location_type,
+            record.location_name
+        )
+        return {"status": "success", "message": "Inventory record deleted successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Location CRUD
+@app.get("/api/locations")
+def get_locations():
+    try:
+        rows = database.get_locations()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/locations")
+def create_location(loc: LocationPayload):
+    try:
+        lid = database.add_location(loc.type, loc.name, loc.address)
+        if lid:
+            return {"status": "success", "id": lid}
+        else:
+            raise HTTPException(status_code=400, detail="Location name already exists!")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.put("/api/locations/{loc_id}")
+def edit_location(loc_id: str, loc: LocationPayload):
+    try:
+        success = database.update_location(loc_id, loc.type, loc.name, loc.address)
+        if success:
+            return {"status": "success"}
+        else:
+            raise HTTPException(status_code=400, detail="Failed to update. Make sure the name is unique.")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/locations/{loc_id}")
+def remove_location(loc_id: str):
+    try:
+        database.delete_location(loc_id)
+        return {"status": "success"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Workers Salary CRUD
+@app.get("/api/workers")
+def get_workers():
+    try:
+        rows = database.get_workers()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/workers")
+def create_worker(worker: WorkerPayload):
+    try:
+        wid = database.add_worker(worker.name, worker.phone, worker.salary_rate)
+        if wid:
+            return {"status": "success", "id": wid}
+        else:
+            raise HTTPException(status_code=400, detail="Worker name already exists!")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/workers/{worker_id}/transactions")
+def get_worker_txs(worker_id: str):
+    try:
+        rows = database.get_worker_transactions(worker_id)
+        return [dict(r) for r in rows]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/workers/{worker_id}/transactions")
+def record_worker_tx(worker_id: str, tx: WorkerTxPayload):
+    try:
+        success, msg = database.record_worker_transaction(worker_id, tx.type, tx.amount, tx.notes)
+        if success:
+            return {"status": "success", "message": msg}
+        else:
+            raise HTTPException(status_code=400, detail=msg)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Customers CRUD
+@app.get("/api/customers")
+def get_customers():
+    try:
+        rows = database.get_customers()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/customers")
+def create_customer(c: CustomerPayload):
+    try:
+        cid = database.add_customer(c.name, c.phone)
+        if cid:
+            return {"status": "success", "id": cid}
+        else:
+            raise HTTPException(status_code=400, detail="Customer name already exists!")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/customers/{customer_id}/transactions")
+def get_customer_txs(customer_id: str):
+    try:
+        rows = database.get_customer_transactions(customer_id)
+        return [dict(r) for r in rows]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/customers/{customer_id}/payments")
+def record_customer_payment(customer_id: str, payment: CustomerPaymentPayload):
+    try:
+        success, msg = database.record_customer_payment(customer_id, payment.amount, payment.notes)
+        if success:
+            return {"status": "success", "message": msg}
+        else:
+            raise HTTPException(status_code=400, detail=msg)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Sync & Backup APIs
+@app.get("/api/sync/excel/export")
+def export_excel():
+    try:
+        temp_file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "temp", "tejas_inventory_export.xlsx")
+        excel_sync.export_to_excel(temp_file_path)
+        return FileResponse(
+            temp_file_path,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            filename="tejas_inventory.xlsx"
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/sync/excel/import")
+async def import_excel(file: UploadFile = File(...)):
+    try:
+        temp_file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "temp", "tejas_inventory_import.xlsx")
+        with open(temp_file_path, "wb") as buffer:
+            content = await file.read()
+            buffer.write(content)
             
-            sidebar_layout.addWidget(btn)
-            self.nav_buttons.append(btn)
+        success, msg = excel_sync.import_from_excel(temp_file_path)
+        
+        if os.path.exists(temp_file_path):
+            os.remove(temp_file_path)
             
-            # Add to stack
-            self.content_stack.addWidget(tab_widget)
+        if success:
+            return {"status": "success", "message": msg}
+        else:
+            raise HTTPException(status_code=400, detail=msg)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/sync/firebase/config")
+def get_firebase_config():
+    config = firebase_sync.load_firebase_config()
+    if config:
+        return {
+            "cred_path": os.path.basename(config.get("cred_path", "")),
+            "db_url": config.get("db_url", "")
+        }
+    return {"cred_path": "", "db_url": ""}
+
+@app.post("/api/sync/firebase/config")
+async def save_firebase_config(db_url: str = Form(...), file: UploadFile = File(None)):
+    try:
+        cred_path = ""
+        config = firebase_sync.load_firebase_config()
+        if config:
+            cred_path = config.get("cred_path", "")
             
-        # Select first tab by default
-        self.nav_buttons[0].setChecked(True)
-        
-        sidebar_layout.addStretch()
-        
-        # Footer in Sidebar
-        lbl_footer = QLabel("ERP System v1.0\nOffline-First Active")
-        lbl_footer.setStyleSheet("font-size: 11px; color: #64748b; text-align: center;")
-        lbl_footer.setAlignment(Qt.AlignCenter)
-        sidebar_layout.addWidget(lbl_footer)
-        
-        # Assemble Main Window
-        main_layout.addWidget(self.sidebar)
-        main_layout.addWidget(self.content_stack)
-        
-    def make_switch_tab_callback(self, idx):
-        def callback():
-            self.content_stack.setCurrentIndex(idx)
-            # Trigger custom refresh methods on the selected tab
-            selected_tab = self.tabs[idx][1]
+        if file:
+            dest_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "firebase_credentials.json")
+            with open(dest_path, "wb") as buffer:
+                content = await file.read()
+                buffer.write(content)
+            cred_path = dest_path
             
-            if hasattr(selected_tab, "refresh_data"):
-                selected_tab.refresh_data()
-            elif hasattr(selected_tab, "load_inventory"):
-                selected_tab.load_inventory()
-            elif hasattr(selected_tab, "load_dropdowns"):
-                selected_tab.load_dropdowns()
-            elif hasattr(selected_tab, "load_locations"):
-                selected_tab.load_locations()
-            elif hasattr(selected_tab, "load_workers"):
-                selected_tab.load_workers()
-            elif hasattr(selected_tab, "load_customers"):
-                selected_tab.load_customers()
-            elif hasattr(selected_tab, "load_firebase_settings"):
-                selected_tab.load_firebase_settings()
-            elif hasattr(selected_tab, "refresh_logs"):
-                selected_tab.refresh_logs()
-                
-        return callback
+        firebase_sync.save_firebase_config(cred_path, db_url)
+        return {"status": "success", "message": "Firebase configuration saved successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/sync/firebase/test")
+def test_firebase():
+    success, msg = firebase_sync.test_firebase_connection()
+    if success:
+        return {"status": "success", "message": msg}
+    else:
+        raise HTTPException(status_code=400, detail=msg)
+
+@app.post("/api/sync/firebase/backup")
+def cloud_backup():
+    success, msg = firebase_sync.backup_to_firebase()
+    if success:
+        return {"status": "success", "message": msg}
+    else:
+        raise HTTPException(status_code=400, detail=msg)
+
+@app.post("/api/sync/firebase/restore")
+def cloud_restore():
+    success, msg = firebase_sync.restore_from_firebase()
+    if success:
+        return {"status": "success", "message": msg}
+    else:
+        raise HTTPException(status_code=400, detail=msg)
+
+# Logs Retrieval
+@app.get("/api/logs")
+def get_activity_logs():
+    try:
+        rows = database.get_system_logs()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Helpers for Dropdowns / Forms
+@app.get("/api/location-names/{loc_type}")
+def get_location_names_by_type(loc_type: str):
+    try:
+        return database.get_location_names(loc_type)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/product-names")
+def get_unique_product_names():
+    try:
+        return database.get_product_names()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/product-types/{prod_name}")
+def get_product_types_by_name(prod_name: str):
+    try:
+        return database.get_product_types(prod_name)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/query-stock")
+def get_stock_level(
+    name: str = Query(...), 
+    product_type: str = Query(""), 
+    location_type: str = Query(...), 
+    location_name: str = Query(...)
+):
+    try:
+        with database.get_connection() as conn:
+            row = conn.execute("""
+                SELECT quantity, mrp FROM inventory 
+                WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+            """, (name, product_type, location_type, location_name)).fetchone()
+        if row:
+            return {"quantity": row["quantity"], "mrp": row["mrp"]}
+        else:
+            return {"quantity": 0, "mrp": 0.0}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Operations Submissions
+@app.post("/api/transfers")
+def transfer_stock_record(payload: TransferPayload):
+    try:
+        success, msg = database.transfer_stock(
+            payload.source_type,
+            payload.source_name,
+            payload.target_type,
+            payload.target_name,
+            payload.product_name,
+            payload.product_type,
+            payload.quantity
+        )
+        if success:
+            return {"status": "success", "message": msg}
+        else:
+            raise HTTPException(status_code=400, detail=msg)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/sales")
+def log_sale_record(payload: SalePayload):
+    try:
+        success, msg = database.record_sale(
+            payload.source_type,
+            payload.source_name,
+            payload.customer_id,
+            payload.product_name,
+            payload.product_type,
+            payload.quantity,
+            payload.sell_price,
+            payload.is_credit,
+            notes=f"Sold at Rs. {payload.sell_price}/item/kg"
+        )
+        if success:
+            return {"status": "success", "message": msg}
+        else:
+            raise HTTPException(status_code=400, detail=msg)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Serve SPA Static files
+app.mount("/", StaticFiles(directory="static", html=True), name="static")
+
+def launch_browser(url):
+    # Try to find Chrome
+    chrome_paths = [
+        os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+        os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+        os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+    ]
+    for path in chrome_paths:
+        if os.path.exists(path):
+            try:
+                subprocess.Popen([path, url, "--disable-print-preview"])
+                return
+            except Exception:
+                pass
+
+    # Try to find Edge
+    edge_paths = [
+        os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+        os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+    ]
+    for path in edge_paths:
+        if os.path.exists(path):
+            try:
+                subprocess.Popen([path, url, "--disable-features=PrintPreview"])
+                return
+            except Exception:
+                pass
+
+    # Fallback to default browser
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
+    # Launch browser automatically without print preview
+    launch_browser("http://127.0.0.1:8000")
     
-    # Load style sheet
-    app.setStyleSheet(QSS_STYLE)
-    
-    window = MainWindow()
-    window.showMaximized()
-    sys.exit(app.exec())
+    # Run uvicorn server
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=False)

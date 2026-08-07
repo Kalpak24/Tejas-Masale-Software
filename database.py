@@ -415,7 +415,7 @@ def record_sale(source_type, source_name, customer_id, product_name, product_typ
             INSERT INTO stock_transfers (id, source_type, source_name, target_type, target_name, product_name, product_type, quantity, date, notes)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (uuid.uuid4().hex, source_type, source_name, "customer", customer_name, product_name, product_type, quantity,
-              datetime.now().strftime("%Y-%m-%d %H:%M:%S"), f"Sale. Price: {sell_price}, Total: {total_amount}"))
+              datetime.now().strftime("%Y-%m-%d %H:%M:%S"), f"Sale (Credit). Price: {sell_price}, Total: {total_amount}" if is_credit else f"Sale (Cash). Price: {sell_price}, Total: {total_amount}"))
               
         # Record credit transactions
         if is_credit and customer_id:
