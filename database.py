@@ -1,9 +1,9 @@
 import sqlite3
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
-DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tejas_masale.db")
+DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tejas_masala.db")
 
 def get_connection():
     conn = sqlite3.connect(DB_FILE)
@@ -434,6 +434,41 @@ def record_sale(source_type, source_name, customer_id, product_name, product_typ
         log_activity("SALES", "Sale Logged", f"Sold {quantity} of '{product_name}' ({product_type}) from {source_type} '{source_name}' to customer '{customer_name}' at Rs.{sell_price}/item/kg (Total: Rs.{total_amount}). Credit: {is_credit}")
         return True, "Sale recorded successfully."
 
+# Stock Settlement logic (Direct deduction of small stock quantity)
+def record_settlement(source_type, source_name, product_name, product_type, quantity, notes=""):
+    if quantity <= 0:
+        return False, "Quantity must be greater than zero."
+        
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        
+        # Check source stock
+        stock = cursor.execute("""
+            SELECT quantity FROM inventory 
+            WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+        """, (product_name, product_type, source_type, source_name)).fetchone()
+        
+        if not stock or stock['quantity'] < quantity:
+            avail = stock['quantity'] if stock else 0
+            return False, f"Insufficient stock. Available: {avail}"
+            
+        # Subtract stock
+        cursor.execute("""
+            UPDATE inventory SET quantity = quantity - ? 
+            WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+        """, (quantity, product_name, product_type, source_type, source_name))
+        
+        # Log transfer/settlement in stock_transfers
+        cursor.execute("""
+            INSERT INTO stock_transfers (id, source_type, source_name, target_type, target_name, product_name, product_type, quantity, date, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (uuid.uuid4().hex, source_type, source_name, "settlement", "Small Qty Settlement", product_name, product_type, quantity,
+              datetime.now().strftime("%Y-%m-%d %H:%M:%S"), notes or "Stock settled (small quantity sale)"))
+              
+        conn.commit()
+        log_activity("SALES", "Stock Settled", f"Settled {quantity} of '{product_name}' ({product_type}) from {source_type} '{source_name}' - Notes: {notes}")
+        return True, "Stock settled successfully."
+
 # Workers
 def get_workers():
     with get_connection() as conn:
@@ -591,11 +626,67 @@ def get_dashboard_stats():
         stats['sales_count'] = sales_info['sales_count'] or 0
         stats['items_sold'] = sales_info['items_sold'] or 0
         
-        # Sales revenue
-        revenue = conn.execute("""
-            SELECT SUM(amount) FROM customer_transactions WHERE type = 'Credit Sale'
-        """).fetchone()[0]
-        stats['sales_revenue'] = revenue or 0.0
+        # Sales revenue parsing from stock transfers
+        sales_transfers = conn.execute("""
+            SELECT quantity, date, notes, product_name, product_type, source_type, source_name
+            FROM stock_transfers WHERE target_type = 'customer'
+        """).fetchall()
+        
+        total_rev = 0.0
+        weekly_rev = 0.0
+        monthly_rev = 0.0
+        
+        now = datetime.now()
+        seven_days_ago = now - timedelta(days=7)
+        thirty_days_ago = now - timedelta(days=30)
+        
+        for r in sales_transfers:
+            qty = r['quantity'] or 0
+            date_str = r['date']
+            notes = r['notes'] or ""
+            
+            # Try parsing total price from notes
+            amount = None
+            if "Total:" in notes:
+                try:
+                    parts = notes.split("Total:")
+                    amount = float(parts[-1].strip().replace(",", ""))
+                except Exception:
+                    pass
+            
+            # Fallback to look up MRP in inventory
+            if amount is None:
+                mrp_row = conn.execute("""
+                    SELECT mrp FROM inventory 
+                    WHERE name = ? AND product_type = ? AND location_type = ? AND location_name = ?
+                """, (r['product_name'], r['product_type'], r['source_type'], r['source_name'])).fetchone()
+                if mrp_row:
+                    amount = qty * mrp_row['mrp']
+                else:
+                    mrp_any = conn.execute("SELECT mrp FROM inventory WHERE name = ? LIMIT 1", (r['product_name'],)).fetchone()
+                    if mrp_any:
+                        amount = qty * mrp_any['mrp']
+                    else:
+                        amount = qty * 100.0
+            
+            # Parse datetime
+            try:
+                dt = datetime.strptime(date_str[:19], "%Y-%m-%d %H:%M:%S")
+            except Exception:
+                try:
+                    dt = datetime.strptime(date_str[:10], "%Y-%m-%d")
+                except Exception:
+                    dt = now
+            
+            total_rev += amount
+            if dt >= seven_days_ago:
+                weekly_rev += amount
+            if dt >= thirty_days_ago:
+                monthly_rev += amount
+                
+        stats['sales_revenue'] = total_rev
+        stats['weekly_sales'] = weekly_rev
+        stats['monthly_sales'] = monthly_rev
         
         # Worker info
         worker_info = conn.execute("""
@@ -610,6 +701,42 @@ def get_dashboard_stats():
         # Customer credit
         customer_credit = conn.execute("SELECT SUM(credit_balance) FROM customers").fetchone()[0]
         stats['customer_credit'] = customer_credit or 0.0
+        
+        # Daily sales for the last 7 days
+        daily_sales_rows = conn.execute("""
+            SELECT SUBSTR(date, 1, 10) as day, COUNT(*) as tx_count, SUM(quantity) as items_sold
+            FROM stock_transfers
+            WHERE target_type = 'customer'
+            GROUP BY day
+            ORDER BY day ASC
+            LIMIT 7
+        """).fetchall()
+        stats['daily_sales'] = [dict(r) for r in daily_sales_rows]
+
+        # Location valuation stats
+        loc_rows = conn.execute("""
+            SELECT location_type, location_name, SUM(quantity) as total_qty,
+                   SUM(quantity * CASE WHEN location_type = 'godown' THEN purchase_price ELSE mrp END) as total_val
+            FROM inventory
+            GROUP BY location_type, location_name
+            ORDER BY total_val DESC
+        """).fetchall()
+        
+        grand_total_val = sum(r['total_val'] for r in loc_rows if r['total_val']) or 0.0
+        
+        locations_stats = []
+        for r in loc_rows:
+            val = r['total_val'] or 0.0
+            qty = r['total_qty'] or 0
+            pct = (val / grand_total_val * 100) if grand_total_val > 0 else 0.0
+            locations_stats.append({
+                'type': r['location_type'],
+                'name': r['location_name'],
+                'total_qty': qty,
+                'total_val': val,
+                'percentage': round(pct, 1)
+            })
+        stats['location_stats'] = locations_stats
         
     return stats
 

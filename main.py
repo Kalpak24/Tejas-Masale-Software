@@ -14,7 +14,7 @@ import database
 import excel_sync
 import firebase_sync
 
-app = FastAPI(title="Tejas Masale ERP System")
+app = FastAPI(title="Tejas Masala ERP System")
 
 # Ensure temp directory exists
 os.makedirs(os.path.join(os.path.dirname(os.path.abspath(__file__)), "temp"), exist_ok=True)
@@ -76,6 +76,14 @@ class SalePayload(BaseModel):
     quantity: int
     sell_price: float
     is_credit: bool
+
+class SettlementPayload(BaseModel):
+    source_type: str
+    source_name: str
+    product_name: str
+    product_type: str
+    quantity: int
+    notes: Optional[str] = ""
 
 # ==========================================
 # API Routes
@@ -436,6 +444,39 @@ def log_sale_record(payload: SalePayload):
             return {"status": "success", "message": msg}
         else:
             raise HTTPException(status_code=400, detail=msg)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/settlement")
+def log_settlement_record(payload: SettlementPayload):
+    try:
+        success, msg = database.record_settlement(
+            payload.source_type,
+            payload.source_name,
+            payload.product_name,
+            payload.product_type,
+            payload.quantity,
+            payload.notes
+        )
+        if success:
+            return {"status": "success", "message": msg}
+        else:
+            raise HTTPException(status_code=400, detail=msg)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/settlements")
+def get_settlements():
+    try:
+        with database.get_connection() as conn:
+            query = """
+                SELECT date, source_type, source_name, product_name, product_type, quantity, notes
+                FROM stock_transfers
+                WHERE target_type = 'settlement'
+                ORDER BY date DESC
+            """
+            rows = conn.execute(query).fetchall()
+        return [dict(r) for r in rows]
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

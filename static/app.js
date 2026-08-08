@@ -1,4 +1,4 @@
-// Tejas Masale Inventory Management System Client Logic
+// Tejas Masala Inventory Management System Client Logic
 
 document.addEventListener("DOMContentLoaded", () => {
     // Current application state
@@ -20,7 +20,10 @@ document.addEventListener("DOMContentLoaded", () => {
         locations: [],
         
         // Billing State
-        billingItems: []
+        billingItems: [],
+
+        // Chart Instance
+        salesChartInstance: null
     };
 
     // DOM Elements Cache
@@ -28,6 +31,9 @@ document.addEventListener("DOMContentLoaded", () => {
         navItems: document.querySelectorAll(".nav-item"),
         tabPanels: document.querySelectorAll(".tab-panel"),
         pageTitle: document.getElementById("page-title"),
+        
+        // Theme Toggle
+        btnThemeToggle: document.getElementById("btn-theme-toggle"),
         
         // Lock controls
         lblLockStatus: document.getElementById("lbl-lock-status"),
@@ -42,11 +48,17 @@ document.addEventListener("DOMContentLoaded", () => {
             stockSub: document.querySelector("#card-stock-val .stat-subtext"),
             salesVal: document.querySelector("#card-sales .stat-value"),
             salesSub: document.querySelector("#card-sales .stat-subtext"),
+            weeklySalesVal: document.getElementById("val-weekly-sales"),
+            monthlySalesVal: document.getElementById("val-monthly-sales"),
             custCreditVal: document.querySelector("#card-cust-credit .stat-value"),
             workerOwedVal: document.querySelector("#card-worker-salary .stat-value"),
             workerCreditVal: document.querySelector("#card-worker-credit .stat-value")
         },
         tableRecentActivities: document.querySelector("#table-recent-activities tbody"),
+        dashboardLocationsList: document.getElementById("dashboard-locations-list"),
+        lblDashboardTotalStock: document.getElementById("lbl-dashboard-total-stock"),
+        lblDashboardLastCheck: document.getElementById("lbl-dashboard-last-check"),
+        btnViewFullStock: document.getElementById("btn-view-full-stock"),
         
         // Inventory Tab
         btnAddStockModal: document.getElementById("btn-add-stock-modal"),
@@ -190,8 +202,42 @@ document.addEventListener("DOMContentLoaded", () => {
         lblBillTotal: document.getElementById("lbl-bill-total"),
         chkBillCredit: document.getElementById("chk-bill-credit"),
         btnPrintBill: document.getElementById("btn-print-bill"),
-        btnClearBill: document.getElementById("btn-clear-bill")
+        btnClearBill: document.getElementById("btn-clear-bill"),
+
+        // Settlement Tab elements
+        formSettlement: document.getElementById("form-settlement"),
+        comboSettleSrcType: document.getElementById("combo-settle-src-type"),
+        comboSettleSrcName: document.getElementById("combo-settle-src-name"),
+        comboSettleProduct: document.getElementById("combo-settle-product"),
+        comboSettleProdType: document.getElementById("combo-settle-prod-type"),
+        lblSettleStock: document.getElementById("lbl-settle-stock"),
+        numSettleQty: document.getElementById("num-settle-qty"),
+        txtSettleNotes: document.getElementById("txt-settle-notes"),
+        tableRecentSettlements: document.querySelector("#table-recent-settlements tbody")
     };
+
+    // ==========================================
+    // Theme Management (Light / Dark Mode)
+    // ==========================================
+    const initTheme = () => {
+        const savedTheme = localStorage.getItem("tm_theme") || "dark";
+        document.body.setAttribute("data-theme", savedTheme);
+
+        if (el.btnThemeToggle) {
+            el.btnThemeToggle.addEventListener("click", () => {
+                const currentTheme = document.body.getAttribute("data-theme") || "dark";
+                const newTheme = currentTheme === "dark" ? "light" : "dark";
+                document.body.setAttribute("data-theme", newTheme);
+                localStorage.setItem("tm_theme", newTheme);
+
+                // If currently on dashboard, refresh the chart to adapt colors
+                if (state.activeTab === "dashboard") {
+                    loadDashboardStats();
+                }
+            });
+        }
+    };
+    initTheme();
 
     // Helper functions for alerts and confirmations
     const showMessage = (title, message, isError = false) => {
@@ -235,10 +281,11 @@ document.addEventListener("DOMContentLoaded", () => {
             workers: "Worker Salary & Credit Management",
             customers: "Customer Credit Management",
             billing: "Billing & Invoicing",
+            settlement: "Stock Settlement",
             sync: "Excel & Firebase Synchronization",
             logs: "System Activity & Audit Logs"
         };
-        el.pageTitle.innerText = titles[tabName] || "Tejas Masale ERP";
+        el.pageTitle.innerText = titles[tabName] || "Tejas Masala ERP";
 
         // Trigger corresponding data reloads
         triggerTabReload(tabName);
@@ -272,6 +319,10 @@ document.addEventListener("DOMContentLoaded", () => {
             case "billing":
                 initBillingTab();
                 break;
+            case "settlement":
+                loadSettlementDropdowns();
+                loadRecentSettlementsTable();
+                break;
             case "logs":
                 loadLogsTable();
                 break;
@@ -284,6 +335,13 @@ document.addEventListener("DOMContentLoaded", () => {
             switchTab(btn.getAttribute("data-tab"));
         });
     });
+
+    if (el.btnViewFullStock) {
+        el.btnViewFullStock.addEventListener("click", (e) => {
+            e.preventDefault();
+            switchTab("inventory");
+        });
+    }
 
     // ==========================================
     // Dashboard Lock / Password Verification
@@ -342,6 +400,221 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     el.btnLock.addEventListener("click", lockDashboard);
 
+    const renderSalesTrendChart = (dailySales) => {
+        const canvas = document.getElementById("chart-sales-trend");
+        if (!canvas) return;
+        const ctx = canvas.getContext("2d");
+        
+        // Destroy existing chart to prevent overlap bugs
+        if (state.salesChartInstance) {
+            state.salesChartInstance.destroy();
+            state.salesChartInstance = null;
+        }
+
+        let labels = [];
+        let dataItems = [];
+        let dataTx = [];
+
+        if (state.dashboardLocked || !dailySales || dailySales.length === 0) {
+            // Placeholder data
+            labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+            dataItems = [0, 0, 0, 0, 0, 0, 0];
+            dataTx = [0, 0, 0, 0, 0, 0, 0];
+        } else {
+            labels = dailySales.map(d => d.day);
+            dataItems = dailySales.map(d => d.items_sold);
+            dataTx = dailySales.map(d => d.tx_count);
+        }
+
+        const isLight = document.body.getAttribute("data-theme") === "light";
+        const gridColor = isLight ? "rgba(0, 0, 0, 0.08)" : "rgba(255, 255, 255, 0.08)";
+        const textColor = isLight ? "#64748b" : "#94a3b8";
+
+        state.salesChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'Items Sold',
+                        data: dataItems,
+                        borderColor: '#f97316', // accent orange
+                        backgroundColor: 'rgba(249, 115, 22, 0.1)',
+                        borderWidth: 3,
+                        tension: 0.4,
+                        fill: true,
+                        yAxisID: 'y'
+                    },
+                    {
+                        label: 'Sales Transactions',
+                        data: dataTx,
+                        borderColor: '#3b82f6', // blue
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        borderWidth: 2,
+                        tension: 0.4,
+                        fill: false,
+                        yAxisID: 'y1',
+                        borderDash: [5, 5]
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        labels: {
+                            color: textColor,
+                            font: { family: 'Outfit', weight: '600' }
+                        }
+                    },
+                    tooltip: {
+                        enabled: !state.dashboardLocked
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { color: gridColor },
+                        ticks: { color: textColor, font: { family: 'Outfit' } }
+                    },
+                    y: {
+                        type: 'linear',
+                        display: true,
+                        position: 'left',
+                        grid: { color: gridColor },
+                        ticks: { color: textColor, font: { family: 'Outfit' } },
+                        title: {
+                            display: true,
+                            text: 'Items Sold (Qty)',
+                            color: '#f97316',
+                            font: { family: 'Outfit', weight: 'bold' }
+                        }
+                    },
+                    y1: {
+                        type: 'linear',
+                        display: true,
+                        position: 'right',
+                        grid: { drawOnChartArea: false },
+                        ticks: { color: textColor, font: { family: 'Outfit' } },
+                        title: {
+                            display: true,
+                            text: 'Transactions Count',
+                            color: '#3b82f6',
+                            font: { family: 'Outfit', weight: 'bold' }
+                        }
+                    }
+                }
+            }
+        });
+    };
+
+    const renderLocationStats = (locationStats) => {
+        const container = el.dashboardLocationsList;
+        if (!container) return;
+        container.innerHTML = "";
+
+        const getFormattedTime = () => {
+            const now = new Date();
+            let hours = now.getHours();
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const ampm = hours >= 12 ? 'pm' : 'am';
+            hours = hours % 12;
+            hours = hours ? hours : 12;
+            return `${hours}:${minutes} ${ampm}`;
+        };
+
+        const iconGodown = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 22H2M20 22V8l-8-4-8 4v14M6 22V11M14 22V11M10 22V15h4"/></svg>`;
+        const iconShop = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 9.58A6 6 0 1 1 4 9.58M3 21h18M5 21V10.85M19 21V10.85M9 21v-4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4"/></svg>`;
+        const iconCold = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><path d="m20 16-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/></svg>`;
+
+        if (state.dashboardLocked || !locationStats || locationStats.length === 0) {
+            // Render locked placeholders
+            if (el.lblDashboardTotalStock) el.lblDashboardTotalStock.innerText = "*** items/kg total stock";
+            if (el.lblDashboardLastCheck) el.lblDashboardLastCheck.innerText = "Last inventory check · --:--";
+
+            const placeholders = [
+                { name: "Central Godown", type: "godown", icon: iconGodown },
+                { name: "Itwari Shop", type: "shop", icon: iconShop },
+                { name: "Cold Storage Unit", type: "cold-storage", icon: iconCold }
+            ];
+
+            placeholders.forEach(p => {
+                const item = document.createElement("div");
+                item.className = "location-progress-item";
+                item.innerHTML = `
+                    <div class="location-icon-container ${p.type}">
+                        ${p.icon}
+                    </div>
+                    <div class="location-details-wrapper">
+                        <div class="location-text-row">
+                            <span class="location-name-label">${p.name}</span>
+                            <div class="location-stats-label">
+                                <span class="qty-val">*** items/kg stored</span>
+                                <span class="price-val">₹*****</span>
+                            </div>
+                        </div>
+                        <div class="progress-bar-container">
+                            <div class="progress-bar-fill ${p.type}" style="width: 0%;"></div>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(item);
+            });
+            return;
+        }
+
+        const formatValuation = (num) => {
+            if (num >= 100000) {
+                return '₹' + (num / 100000).toFixed(2) + 'L';
+            }
+            return '₹' + Number(num).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+        };
+        const formatQty = (num) => Number(num).toLocaleString('en-IN');
+
+        // Calculate and update footer total
+        const grandTotalQty = locationStats.reduce((sum, loc) => sum + loc.total_qty, 0);
+        if (el.lblDashboardTotalStock) {
+            el.lblDashboardTotalStock.innerText = `${formatQty(grandTotalQty)} items/kg total stock`;
+        }
+        if (el.lblDashboardLastCheck) {
+            el.lblDashboardLastCheck.innerText = `Last inventory check · ${getFormattedTime()}`;
+        }
+
+        locationStats.forEach(loc => {
+            const item = document.createElement("div");
+            item.className = "location-progress-item";
+            
+            let typeClass = "godown";
+            let iconMarkup = iconGodown;
+            if (loc.type === "shop") {
+                typeClass = "shop";
+                iconMarkup = iconShop;
+            } else if (loc.type === "cold storage") {
+                typeClass = "cold-storage";
+                iconMarkup = iconCold;
+            }
+
+            item.innerHTML = `
+                <div class="location-icon-container ${typeClass}">
+                    ${iconMarkup}
+                </div>
+                <div class="location-details-wrapper">
+                    <div class="location-text-row">
+                        <span class="location-name-label">${loc.name}</span>
+                        <div class="location-stats-label">
+                            <span class="qty-val">${formatQty(loc.total_qty)} items/kg stored</span>
+                            <span class="price-val">${formatValuation(loc.total_val)}</span>
+                        </div>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar-fill ${typeClass}" style="width: ${loc.percentage}%;"></div>
+                    </div>
+                </div>
+            `;
+            container.appendChild(item);
+        });
+    };
+
     // ==========================================
     // Dashboard Data Retrieval
     // ==========================================
@@ -354,18 +627,28 @@ document.addEventListener("DOMContentLoaded", () => {
                     el.statsVal.stockSub.innerText = "Godowns: Rs. ***** | Shops: Rs. *****";
                     el.statsVal.salesVal.innerText = "Rs. *****";
                     el.statsVal.salesSub.innerText = "***** sales | ***** items sold";
+                    if (el.statsVal.weeklySalesVal) el.statsVal.weeklySalesVal.innerText = "Rs. *****";
+                    if (el.statsVal.monthlySalesVal) el.statsVal.monthlySalesVal.innerText = "Rs. *****";
                     el.statsVal.custCreditVal.innerText = "Rs. *****";
                     el.statsVal.workerOwedVal.innerText = "Rs. *****";
                     el.statsVal.workerCreditVal.innerText = "Rs. *****";
+                    
+                    renderSalesTrendChart(null);
+                    renderLocationStats(null);
                 } else {
                     const formatNum = (val) => Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                     el.statsVal.stockVal.innerText = `Rs. ${formatNum(stats.godown_val + stats.shop_val)}`;
                     el.statsVal.stockSub.innerText = `Godowns: Rs. ${formatNum(stats.godown_val)} | Shops: Rs. ${formatNum(stats.shop_val)}`;
                     el.statsVal.salesVal.innerText = `Rs. ${formatNum(stats.sales_revenue)}`;
                     el.statsVal.salesSub.innerText = `${stats.sales_count} sales | ${stats.items_sold} items sold`;
+                    if (el.statsVal.weeklySalesVal) el.statsVal.weeklySalesVal.innerText = `Rs. ${formatNum(stats.weekly_sales)}`;
+                    if (el.statsVal.monthlySalesVal) el.statsVal.monthlySalesVal.innerText = `Rs. ${formatNum(stats.monthly_sales)}`;
                     el.statsVal.custCreditVal.innerText = `Rs. ${formatNum(stats.customer_credit)}`;
                     el.statsVal.workerOwedVal.innerText = `Rs. ${formatNum(stats.worker_owed)}`;
                     el.statsVal.workerCreditVal.innerText = `Rs. ${formatNum(stats.worker_advance)}`;
+                    
+                    renderSalesTrendChart(stats.daily_sales);
+                    renderLocationStats(stats.location_stats);
                 }
             })
             .catch(err => console.error("Failed to load stats", err));
@@ -388,6 +671,8 @@ document.addEventListener("DOMContentLoaded", () => {
                         } else {
                             typeText = "Sale (Credit)";
                         }
+                    } else if (r.target_type === 'settlement') {
+                        typeText = "Settlement";
                     }
                     const qtyText = state.dashboardLocked ? "***" : r.quantity;
                     const prodInfo = r.product_type ? `${r.product_name} (${r.product_type})` : r.product_name;
@@ -608,6 +893,15 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!state.selectedStockRow) return;
         
         const row = state.selectedStockRow;
+        
+        // Passcode challenge for deletion
+        const pass = prompt("Enter administrator passcode to authorize deletion:");
+        if (pass === null) return; // User cancelled
+        if (pass !== "1234") {
+            showMessage("Access Denied", "Incorrect passcode!", true);
+            return;
+        }
+        
         const confirmMsg = `Are you sure you want to delete the inventory record for product '${row.name}' variety '${row.type}' at ${row.loctype} '${row.locname}'?`;
         
         if (askConfirmation("Confirm Delete", confirmMsg)) {
@@ -877,6 +1171,144 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             })
             .catch(err => console.error("Sale error", err));
+    });
+
+    // ==========================================
+    // Settlement Tab Logic
+    // ==========================================
+    const loadSettlementDropdowns = () => {
+        // Load products
+        fetch("/api/product-names")
+            .then(res => res.json())
+            .then(products => {
+                el.comboSettleProduct.innerHTML = "";
+                products.forEach(p => {
+                    const opt = document.createElement("option");
+                    opt.value = p; opt.textContent = p;
+                    el.comboSettleProduct.appendChild(opt);
+                });
+                
+                // Trigger variety dropdown
+                populateSettlementProductTypes();
+            })
+            .catch(err => console.error("Error loading product names for settlement", err));
+
+        populateSettlementSources();
+    };
+
+    const populateSettlementSources = () => {
+        const type = el.comboSettleSrcType.value;
+        el.comboSettleSrcName.innerHTML = "";
+        fetch(`/api/location-names/${type}`)
+            .then(res => res.json())
+            .then(names => {
+                names.forEach(n => {
+                    const opt = document.createElement("option");
+                    opt.value = n; opt.textContent = n;
+                    el.comboSettleSrcName.appendChild(opt);
+                });
+                updateSettlementStockLabel();
+            });
+    };
+
+    const populateSettlementProductTypes = () => {
+        const prod = el.comboSettleProduct.value;
+        el.comboSettleProdType.innerHTML = "";
+        if (!prod) return;
+
+        fetch(`/api/product-types/${encodeURIComponent(prod)}`)
+            .then(res => res.json())
+            .then(types => {
+                types.forEach(t => {
+                    const opt = document.createElement("option");
+                    opt.value = t; opt.textContent = t || "(blank)";
+                    el.comboSettleProdType.appendChild(opt);
+                });
+                updateSettlementStockLabel();
+            });
+    };
+
+    const updateSettlementStockLabel = () => {
+        const srcType = el.comboSettleSrcType.value;
+        const srcName = el.comboSettleSrcName.value;
+        const prodName = el.comboSettleProduct.value;
+        const prodType = el.comboSettleProdType.value;
+
+        if (!srcName || !prodName) {
+            el.lblSettleStock.innerText = "Available Stock: -";
+            return;
+        }
+
+        const url = `/api/query-stock?name=${encodeURIComponent(prodName)}&product_type=${encodeURIComponent(prodType)}&location_type=${srcType}&location_name=${encodeURIComponent(srcName)}`;
+        fetch(url)
+            .then(res => res.json())
+            .then(data => {
+                const qty = data.quantity || 0;
+                el.lblSettleStock.innerText = `Available Stock: ${qty} items`;
+                el.numSettleQty.max = Math.max(qty, 1);
+            });
+    };
+
+    const loadRecentSettlementsTable = () => {
+        fetch("/api/settlements")
+            .then(res => res.json())
+            .then(rows => {
+                el.tableRecentSettlements.innerHTML = "";
+                if (rows.length === 0) {
+                    el.tableRecentSettlements.innerHTML = `<tr><td colspan="6" class="empty-message">No recent settlements recorded</td></tr>`;
+                    return;
+                }
+                rows.forEach(r => {
+                    const tr = document.createElement("tr");
+                    tr.innerHTML = `
+                        <td>${r.date}</td>
+                        <td>${r.source_name} (${r.source_type})</td>
+                        <td>${r.product_name}</td>
+                        <td>${r.product_type || ''}</td>
+                        <td>${r.quantity}</td>
+                        <td>${r.notes || ''}</td>
+                    `;
+                    el.tableRecentSettlements.appendChild(tr);
+                });
+            })
+            .catch(err => console.error("Error loading settlements table", err));
+    };
+
+    // Bind Settlement Event Listeners
+    el.comboSettleSrcType.addEventListener("change", populateSettlementSources);
+    el.comboSettleSrcName.addEventListener("change", updateSettlementStockLabel);
+    el.comboSettleProduct.addEventListener("change", populateSettlementProductTypes);
+    el.comboSettleProdType.addEventListener("change", updateSettlementStockLabel);
+
+    el.formSettlement.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const payload = {
+            source_type: el.comboSettleSrcType.value,
+            source_name: el.comboSettleSrcName.value,
+            product_name: el.comboSettleProduct.value,
+            product_type: el.comboSettleProdType.value,
+            quantity: parseInt(el.numSettleQty.value),
+            notes: el.txtSettleNotes.value.trim()
+        };
+
+        fetch("/api/settlement", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.status === "success") {
+                    showMessage("Success", data.message);
+                    el.txtSettleNotes.value = "";
+                    el.numSettleQty.value = "1";
+                    updateSettlementStockLabel();
+                    loadRecentSettlementsTable();
+                } else {
+                    showMessage("Error", data.detail || "Settlement failed.", true);
+                }
+            })
+            .catch(err => console.error("Settlement submission error", err));
     });
 
     // ==========================================
@@ -1332,6 +1764,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==========================================
     // Billing & Invoicing Logic
     // ==========================================
+    let billingAvailableItems = [];
+
     const initBillingTab = () => {
         // Generate new invoice number if not already present
         if (!el.txtBillInvoiceNum.value) {
@@ -1356,21 +1790,6 @@ document.addEventListener("DOMContentLoaded", () => {
             })
             .catch(err => console.error("Error loading billing customers", err));
 
-        // Load products dropdown
-        fetch("/api/product-names")
-            .then(res => res.json())
-            .then(products => {
-                el.comboBillProduct.innerHTML = "";
-                products.forEach(p => {
-                    const opt = document.createElement("option");
-                    opt.value = p;
-                    opt.textContent = p;
-                    el.comboBillProduct.appendChild(opt);
-                });
-                populateBillingProductTypes();
-            })
-            .catch(err => console.error("Error loading billing product names", err));
-
         populateBillingSources();
     };
 
@@ -1393,6 +1812,47 @@ document.addEventListener("DOMContentLoaded", () => {
                     opt.textContent = n;
                     el.comboBillSrcName.appendChild(opt);
                 });
+                populateBillingProducts();
+            });
+    };
+
+    const populateBillingProducts = () => {
+        const srcType = el.comboBillSrcType.value;
+        const srcName = el.comboBillSrcName.value;
+
+        if (!srcName) {
+            billingAvailableItems = [];
+            el.comboBillProduct.innerHTML = "";
+            el.comboBillProdType.innerHTML = "";
+            updateBillingStockLabel();
+            return;
+        }
+
+        fetch("/api/inventory")
+            .then(res => res.json())
+            .then(inventory => {
+                // Filter items for current location with qty > 0
+                billingAvailableItems = inventory.filter(item => 
+                    item.location_type === srcType && 
+                    item.location_name === srcName && 
+                    item.quantity > 0
+                );
+
+                // Get unique product names
+                const prodNames = [...new Set(billingAvailableItems.map(item => item.name))];
+
+                el.comboBillProduct.innerHTML = "";
+                prodNames.forEach(p => {
+                    const opt = document.createElement("option");
+                    opt.value = p;
+                    opt.textContent = p;
+                    el.comboBillProduct.appendChild(opt);
+                });
+
+                populateBillingProductTypes();
+            })
+            .catch(err => {
+                console.error("Error loading billing products", err);
                 updateBillingStockLabel();
             });
     };
@@ -1400,19 +1860,26 @@ document.addEventListener("DOMContentLoaded", () => {
     const populateBillingProductTypes = () => {
         const prod = el.comboBillProduct.value;
         el.comboBillProdType.innerHTML = "";
-        if (!prod) return;
+        if (!prod) {
+            updateBillingStockLabel();
+            return;
+        }
 
-        fetch(`/api/product-types/${encodeURIComponent(prod)}`)
-            .then(res => res.json())
-            .then(types => {
-                types.forEach(t => {
-                    const opt = document.createElement("option");
-                    opt.value = t;
-                    opt.textContent = t || "(blank)";
-                    el.comboBillProdType.appendChild(opt);
-                });
-                updateBillingStockLabel();
-            });
+        // Get unique varieties for selected product that have qty > 0
+        const types = billingAvailableItems
+            .filter(item => item.name === prod)
+            .map(item => item.product_type);
+        
+        const uniqueTypes = [...new Set(types)];
+
+        uniqueTypes.forEach(t => {
+            const opt = document.createElement("option");
+            opt.value = t;
+            opt.textContent = t || "(blank)";
+            el.comboBillProdType.appendChild(opt);
+        });
+
+        updateBillingStockLabel();
     };
 
     const updateBillingStockLabel = () => {
@@ -1422,7 +1889,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const prodType = el.comboBillProdType.value;
 
         if (!srcName || !prodName) {
-            el.lblBillAvailStock.innerText = "Available: - | MRP: -";
+            el.lblBillAvailStock.innerText = "Available Stock: 0 items | MRP: Rs. 0.00";
+            el.numBillQty.max = 1;
+            el.numBillPrice.value = "0.00";
             return;
         }
 
@@ -1506,7 +1975,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Dropdown change listeners
     el.comboBillSrcType.addEventListener("change", populateBillingSources);
-    el.comboBillSrcName.addEventListener("change", updateBillingStockLabel);
+    el.comboBillSrcName.addEventListener("change", populateBillingProducts);
     el.comboBillProduct.addEventListener("change", populateBillingProductTypes);
     el.comboBillProdType.addEventListener("change", updateBillingStockLabel);
     el.comboBillGst.addEventListener("change", recalculateBillingTotals);
@@ -1692,6 +2161,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const discount = parseFloat(el.numBillDiscount.value) || 0;
         const total = subtotal + gstAmount - discount;
 
+        const watermarkSrc = window.WATERMARK_BASE64 || "logo_watermark.jpg";
+
         // Build printable HTML template
         const htmlContent = `
 <!DOCTYPE html>
@@ -1699,103 +2170,150 @@ document.addEventListener("DOMContentLoaded", () => {
 <head>
     <title>Invoice ${invoiceNum}</title>
     <style>
-        body { font-family: Arial, sans-serif; color: #333; margin: 30px; }
-        .invoice-box { max-width: 800px; margin: auto; padding: 20px; border: 1px solid #eee; box-shadow: 0 0 10px rgba(0, 0, 0, 0.05); font-size: 15px; line-height: 24px; }
-        .invoice-header { display: flex; justify-content: space-between; border-bottom: 2px solid #ddd; padding-bottom: 15px; margin-bottom: 20px; }
-        .company-details h1 { margin: 0; color: #f97316; font-size: 26px; }
-        .company-details p { margin: 2px 0; font-size: 13px; color: #666; }
+        body { font-family: Arial, sans-serif; color: #1e293b; margin: 30px; background: #f8fafc; }
+        .invoice-box {
+            position: relative;
+            max-width: 800px;
+            margin: auto;
+            padding: 35px 30px;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+            font-size: 15px;
+            line-height: 24px;
+            background-color: #ffffff;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .watermark {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 440px;
+            height: 440px;
+            opacity: 0.08;
+            pointer-events: none;
+            z-index: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .watermark img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+        .invoice-content {
+            position: relative;
+            z-index: 1;
+        }
+        .invoice-header { display: flex; justify-content: space-between; border-bottom: 2px solid #e2e8f0; padding-bottom: 15px; margin-bottom: 20px; }
+        .company-details h1 { margin: 0; color: #ea580c; font-size: 26px; font-weight: 800; letter-spacing: 0.5px; }
+        .company-details p { margin: 2px 0; font-size: 13px; color: #64748b; }
         .invoice-title { text-align: right; }
-        .invoice-title h2 { margin: 0; color: #333; }
-        .invoice-title p { margin: 2px 0; font-size: 14px; }
+        .invoice-title h2 { margin: 0; color: #0f172a; font-size: 22px; }
+        .invoice-title p { margin: 2px 0; font-size: 14px; color: #334155; }
         .info-section { display: flex; justify-content: space-between; margin-bottom: 25px; }
         .info-section div { width: 45%; }
-        .info-section h3 { margin: 0 0 8px 0; font-size: 14px; color: #777; text-transform: uppercase; border-bottom: 1px solid #eee; padding-bottom: 5px; }
-        .info-section p { margin: 3px 0; font-size: 14px; }
+        .info-section h3 { margin: 0 0 8px 0; font-size: 13px; color: #64748b; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; padding-bottom: 5px; font-weight: 700; }
+        .info-section p { margin: 3px 0; font-size: 14px; color: #1e293b; }
         table { width: 100%; line-height: inherit; text-align: left; border-collapse: collapse; margin-bottom: 25px; }
-        th { background: #f2f2f2; border-bottom: 2px solid #ddd; padding: 10px; font-weight: bold; font-size: 13px; }
-        td { padding: 10px; border-bottom: 1px solid #eee; font-size: 13px; }
+        th { background: #f8fafc; border-bottom: 2px solid #cbd5e1; padding: 10px 12px; font-weight: 700; font-size: 13px; color: #334155; }
+        td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; font-size: 13px; color: #1e293b; }
         .text-right { text-align: right; }
         .totals-section { display: flex; justify-content: flex-end; }
-        .totals-table { width: 300px; margin-bottom: 0; }
-        .totals-table td { padding: 6px 10px; }
-        .totals-table tr.grand-total td { font-weight: bold; font-size: 16px; border-top: 2px solid #333; color: #f97316; }
-        .footer { text-align: center; margin-top: 50px; font-size: 12px; color: #777; border-top: 1px solid #eee; padding-top: 15px; }
+        .totals-table { width: 320px; margin-bottom: 0; }
+        .totals-table td { padding: 6px 12px; }
+        .totals-table tr.grand-total td { font-weight: 800; font-size: 17px; border-top: 2px solid #0f172a; color: #ea580c; }
+        .footer { text-align: center; margin-top: 40px; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 15px; }
         @media print {
-            body { margin: 0; }
-            .invoice-box { border: none; box-shadow: none; }
+            body { margin: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .invoice-box { border: none; box-shadow: none; padding: 20px; }
+            .watermark {
+                opacity: 0.10;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
         }
     </style>
 </head>
 <body>
     <div class="invoice-box">
-        <div class="invoice-header">
-            <div class="company-details">
-                <h1>TEJAS MASALE</h1>
-                <p>Premium Spices Manufacturers & Distributors</p>
-                <p>Gala No. 12, Industrial Estate, Pune, India</p>
-                <p>Phone: +91 98765 43210 | Email: sales@tejasmasale.com</p>
-            </div>
-            <div class="invoice-title">
-                <h2>INVOICE</h2>
-                <p><strong>Invoice #:</strong> ${invoiceNum}</p>
-                <p><strong>Date:</strong> ${invoiceDate}</p>
-            </div>
+        <div class="watermark">
+            <img src="${watermarkSrc}" alt="Watermark">
         </div>
-        
-        <div class="info-section">
-            <div>
-                <h3>Billed To:</h3>
-                <p><strong>${custName}</strong></p>
-                ${custPhone ? `<p>Phone: ${custPhone}</p>` : ''}
-                <p>Payment Term: ${isCredit ? 'Credit Account' : 'Cash/UPI'}</p>
+        <div class="invoice-content">
+            <div class="invoice-header">
+                <div class="company-details">
+                    <h1>TEJAS MASALA</h1>
+                    <p>Premium Spices Manufacturers & Distributors</p>
+                    <p>Gala No. 12, Industrial Estate, Pune, India</p>
+                    <p>Phone: +91 98765 43210 | Email: sales@tejasmasala.com</p>
+                </div>
+                <div class="invoice-title">
+                    <h2>INVOICE</h2>
+                    <p><strong>Invoice #:</strong> ${invoiceNum}</p>
+                    <p><strong>Date:</strong> ${invoiceDate}</p>
+                </div>
             </div>
-            <div>
-                <h3>Dispatched From:</h3>
-                <p><strong>Tejas Masale Shop</strong></p>
-                <p>Location: ${srcType} - ${srcName}</p>
+            
+            <div class="info-section">
+                <div>
+                    <h3>Billed To:</h3>
+                    <p><strong>${custName}</strong></p>
+                    ${custPhone ? `<p>Phone: ${custPhone}</p>` : ''}
+                    <p>Payment Term: ${isCredit ? 'Credit Account' : 'Cash/UPI'}</p>
+                </div>
+                <div>
+                    <h3>Dispatched From:</h3>
+                    <p><strong>Tejas Masala Shop</strong></p>
+                    <p>Location: ${srcType} - ${srcName}</p>
+                </div>
             </div>
-        </div>
-        
-        <table>
-            <thead>
-                <tr>
-                    <th>S.No</th>
-                    <th>Product Item</th>
-                    <th>Variety / Grade</th>
-                    <th class="text-right">Qty</th>
-                    <th class="text-right">Unit Rate (Rs.)</th>
-                    <th class="text-right">Total (Rs.)</th>
-                </tr>
-            </thead>
-            <tbody>
-                ${itemsRows}
-            </tbody>
-        </table>
-        
-        <div class="totals-section">
-            <table class="totals-table">
-                <tr>
-                    <td>Subtotal</td>
-                    <td class="text-right">Rs. ${subtotal.toFixed(2)}</td>
-                </tr>
-                <tr>
-                    <td>GST (${gstPercent}%)</td>
-                    <td class="text-right">Rs. ${gstAmount.toFixed(2)}</td>
-                </tr>
-                ${discount > 0 ? `<tr>
-                    <td>Discount</td>
-                    <td class="text-right">Rs. -${discount.toFixed(2)}</td>
-                </tr>` : ''}
-                <tr class="grand-total">
-                    <td>Grand Total</td>
-                    <td class="text-right">Rs. ${total.toFixed(2)}</td>
-                </tr>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th>S.No</th>
+                        <th>Product Item</th>
+                        <th>Variety / Grade</th>
+                        <th class="text-right">Qty</th>
+                        <th class="text-right">Unit Rate (Rs.)</th>
+                        <th class="text-right">Total (Rs.)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${itemsRows}
+                </tbody>
             </table>
-        </div>
-        
-        <div class="footer">
-            <p>Thank you for doing business with Tejas Masale!</p>
-            <p>This is a computer-generated invoice and does not require a physical signature.</p>
+            
+            <div class="totals-section">
+                <table class="totals-table">
+                    <tr>
+                        <td>Subtotal</td>
+                        <td class="text-right">Rs. ${subtotal.toFixed(2)}</td>
+                    </tr>
+                    <tr>
+                        <td>GST (${gstPercent}%)</td>
+                        <td class="text-right">Rs. ${gstAmount.toFixed(2)}</td>
+                    </tr>
+                    ${discount > 0 ? `<tr>
+                        <td>Discount</td>
+                        <td class="text-right">Rs. -${discount.toFixed(2)}</td>
+                    </tr>` : ''}
+                    <tr class="grand-total">
+                        <td>Grand Total</td>
+                        <td class="text-right">Rs. ${total.toFixed(2)}</td>
+                    </tr>
+                </table>
+            </div>
+            
+            <div class="footer">
+                <p>Thank you for doing business with Tejas Masala!</p>
+                <p>This is a computer-generated invoice and does not require a physical signature.</p>
+            </div>
         </div>
     </div>
     <script>
@@ -1829,6 +2347,7 @@ document.addEventListener("DOMContentLoaded", () => {
         
         // Trigger dashboard stats & logs reload
         loadDashboardStats();
+        populateBillingProducts();
     });
 
     // ==========================================

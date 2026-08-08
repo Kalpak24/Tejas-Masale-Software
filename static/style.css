@@ -1,19 +1,48 @@
-/* Style definitions matching Tejas Masale Inventory styling */
+/* Style definitions matching Tejas Masala Inventory styling */
 :root {
-    --primary-dark: #121824;
-    --sidebar-bg: #1a2333;
-    --card-bg: #1e293b;
+    --primary-dark: #0f1322;
+    --sidebar-bg: #151b2c;
+    --card-bg: #1b233a;
+    --card-surface: #222b47;
     --text-color: #f8fafc;
     --muted-text: #94a3b8;
     --accent-orange: #f97316;
     --accent-hover: #ea580c;
-    --border-color: #334155;
-    --input-bg: #0f172a;
+    --border-color: rgba(255, 255, 255, 0.08);
+    --input-bg: #0b0d16;
     --success-green: #10b981;
     --danger-red: #ef4444;
     --danger-hover: #b91c1c;
     
+    --box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3);
     --font-stack: "Outfit", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+}
+
+/* Light Theme Variables */
+body[data-theme="light"] {
+    --primary-dark: #f1f5f9;
+    --sidebar-bg: #ffffff;
+    --card-bg: #ffffff;
+    --card-surface: #f8fafc;
+    --text-color: #0f172a;
+    --muted-text: #627288;
+    --accent-orange: #f97316;
+    --accent-hover: #e0620d;
+    --border-color: #e2e8f0;
+    --input-bg: #f8fafc;
+    --success-green: #10b981;
+    --danger-red: #ef4444;
+    --danger-hover: #dc2626;
+    
+    --box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.02);
+}
+
+/* Premium Transitions for Fluid Color/Theme Switching */
+body, .sidebar, .workspace, .topbar, .stat-card, .chart-card, .locations-card, .table-wrapper, table, th, td, input, select, textarea, .btn, .global-lock-control, .theme-toggle-btn, .filter-bar, .modal-content, .modal-box {
+    transition: background-color 0.3s cubic-bezier(0.4, 0, 0.2, 1), 
+                color 0.3s cubic-bezier(0.4, 0, 0.2, 1), 
+                border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1), 
+                box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* Reset and base styles */
@@ -876,4 +905,254 @@ select {
 .billing-actions {
     display: flex;
     gap: 15px;
+}
+
+/* Dashboard charts and distribution styles */
+.dashboard-charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    gap: 20px;
+    margin-top: 10px;
+    margin-bottom: 10px;
+}
+
+.chart-card, .locations-card {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.chart-card h3 {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 15px;
+    color: var(--text-color);
+    border-left: 3px solid var(--accent-orange);
+    padding-left: 10px;
+}
+
+.locations-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid transparent;
+}
+
+.locations-card-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-color);
+    border-left: 3px solid var(--accent-orange);
+    padding-left: 10px;
+}
+
+.view-full-stock-link {
+    font-size: 13.5px;
+    color: var(--success-green);
+    text-decoration: none;
+    font-weight: 600;
+    transition: color 0.2s ease;
+}
+
+.view-full-stock-link:hover {
+    color: #34d399;
+    text-decoration: underline;
+}
+
+.locations-progress-list {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    overflow-y: auto;
+    max-height: 250px;
+    padding-right: 5px;
+}
+
+.location-progress-item {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+.location-icon-container {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-shrink: 0;
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+}
+
+.location-icon-container.godown {
+    background-color: rgba(16, 185, 129, 0.1);
+    border-color: rgba(16, 185, 129, 0.25);
+    color: var(--success-green);
+}
+
+.location-icon-container.shop {
+    background-color: rgba(249, 115, 22, 0.1);
+    border-color: rgba(249, 115, 22, 0.25);
+    color: var(--accent-orange);
+}
+
+.location-icon-container.cold-storage {
+    background-color: rgba(59, 130, 246, 0.1);
+    border-color: rgba(59, 130, 246, 0.25);
+    color: #3b82f6;
+}
+
+.location-details-wrapper {
+    flex-grow: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.location-text-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+}
+
+.location-name-label {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-color);
+}
+
+.location-stats-label {
+    font-size: 13px;
+}
+
+.location-stats-label .qty-val {
+    color: var(--muted-text);
+}
+
+.location-stats-label .price-val {
+    color: var(--text-color);
+    font-weight: 700;
+    margin-left: 8px;
+}
+
+.progress-bar-container {
+    background-color: var(--input-bg);
+    border: 1px solid var(--border-color);
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    position: relative;
+    width: 100%;
+}
+
+.progress-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.progress-bar-fill.godown {
+    background-color: var(--success-green);
+}
+
+.progress-bar-fill.shop {
+    background-color: var(--accent-orange);
+}
+
+.progress-bar-fill.cold-storage {
+    background-color: #3b82f6;
+}
+
+.locations-card-footer {
+    border-top: 1px solid var(--border-color);
+    padding-top: 15px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    color: var(--muted-text);
+    margin-top: auto;
+}
+
+/* Ensure chart container has relative position */
+.chart-container {
+    position: relative;
+    height: 280px;
+    width: 100%;
+}
+
+/* Premium Theme Toggle Style */
+.theme-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background-color: var(--sidebar-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+    padding: 8px 16px;
+    border-radius: 30px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+    font-family: var(--font-stack);
+    box-shadow: var(--box-shadow);
+}
+
+.theme-toggle-btn:hover {
+    border-color: var(--accent-orange);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 15px rgba(249, 115, 22, 0.2);
+}
+
+.theme-toggle-btn .sun-icon {
+    display: none;
+}
+
+.theme-toggle-btn .moon-icon {
+    display: inline-block;
+}
+
+body[data-theme="light"] .theme-toggle-btn .sun-icon {
+    display: inline-block;
+}
+
+body[data-theme="light"] .theme-toggle-btn .moon-icon {
+    display: none;
+}
+
+/* Premium Card & Valuation shadows */
+.stat-card, .chart-card, .locations-card, .operation-card, .form-container-card, .sync-card, .table-wrapper {
+    box-shadow: var(--box-shadow);
+}
+
+.stat-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 15px 30px rgba(0, 0, 0, 0.15), 0 0 15px rgba(249, 115, 22, 0.15);
+    border-color: rgba(249, 115, 22, 0.35);
+}
+
+/* Scrollbar adjustment for light theme */
+body[data-theme="light"] ::-webkit-scrollbar-track {
+    background: #e2e8f0;
+}
+body[data-theme="light"] ::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+}
+body[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+
+/* Table light mode row hovers */
+body[data-theme="light"] tbody tr:hover {
+    background-color: rgba(0, 0, 0, 0.02);
+}
+
+body[data-theme="light"] tbody tr.selected {
+    background-color: rgba(249, 115, 22, 0.08);
 }

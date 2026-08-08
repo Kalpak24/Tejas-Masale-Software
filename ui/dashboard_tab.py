@@ -189,7 +189,7 @@ class DashboardTab(QWidget):
             self.card_stock_val.lbl_sub.setText(f"Godowns: Rs. {stats['godown_val']:,.2f} | Shops: Rs. {stats['shop_val']:,.2f}")
             
             self.card_sales.lbl_value.setText(f"Rs. {stats['sales_revenue']:,.2f}")
-            self.card_sales.lbl_sub.setText(f"{stats['sales_count']} sales | {stats['items_sold']} items sold")
+            self.card_sales.lbl_sub.setText(f"{stats['sales_count']} sales | {stats['items_sold']} items sold\nWeekly: Rs. {stats['weekly_sales']:,.2f} | Monthly: Rs. {stats['monthly_sales']:,.2f}")
             
             self.card_cust_credit.lbl_value.setText(f"Rs. {stats['customer_credit']:,.2f}")
             
@@ -200,7 +200,7 @@ class DashboardTab(QWidget):
             self.card_stock_val.lbl_sub.setText("Godowns: Rs. ***** | Shops: Rs. *****")
             
             self.card_sales.lbl_value.setText("Rs. *****")
-            self.card_sales.lbl_sub.setText("***** sales | ***** items sold")
+            self.card_sales.lbl_sub.setText("***** sales | ***** items sold\nWeekly: Rs. ***** | Monthly: Rs. *****")
             
             self.card_cust_credit.lbl_value.setText("Rs. *****")
             

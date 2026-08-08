@@ -1,4 +1,4 @@
-# UI Stylesheet and Colors for Tejas Masale Inventory System
+# UI Stylesheet and Colors for Tejas Masala Inventory System
 
 PRIMARY_DARK = "#121824"       # Deep Space Dark Slate
 SIDEBAR_BG = "#1a2333"         # Slate Dark Blue

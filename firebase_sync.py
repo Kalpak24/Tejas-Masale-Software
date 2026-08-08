@@ -83,8 +83,8 @@ def backup_to_firebase():
                 rows_dict = [dict(r) for r in rows]
                 backup_data[table] = rows_dict
                 
-        # Set database reference under /tejas_masale_backup
-        ref = db.reference('/tejas_masale_backup')
+        # Set database reference under /tejas_masala_backup
+        ref = db.reference('/tejas_masala_backup')
         ref.set(backup_data)
         return True, "Database successfully backed up to Firebase!"
     except Exception as e:
@@ -103,7 +103,7 @@ def restore_from_firebase():
         return False, f"Firebase connection failed: {err}"
         
     try:
-        ref = db.reference('/tejas_masale_backup')
+        ref = db.reference('/tejas_masala_backup')
         backup_data = ref.get()
         
         if not backup_data:
