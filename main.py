@@ -1,5 +1,12 @@
 import sys
 import os
+
+# Redirect stdout and stderr to devnull when running under --noconsole to prevent Uvicorn logging crash
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w")
+
 import uvicorn
 import webbrowser
 import subprocess
