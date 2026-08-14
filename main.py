@@ -320,13 +320,32 @@ async def save_firebase_config(db_url: str = Form(...), file: UploadFile = File(
             cred_path = config.get("cred_path", "")
             
         if file:
-            dest_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "firebase_credentials.json")
+            from database import get_persistent_path
+            dest_path = get_persistent_path("firebase_credentials.json")
             with open(dest_path, "wb") as buffer:
                 content = await file.read()
                 buffer.write(content)
             cred_path = dest_path
             
         firebase_sync.save_firebase_config(cred_path, db_url)
+
+        # Check if local database is empty, if so auto-load from Firebase
+        db_empty = False
+        try:
+            with database.get_connection() as conn:
+                row = conn.execute("SELECT COUNT(*) as count FROM inventory").fetchone()
+                if row and row["count"] == 0:
+                    db_empty = True
+        except Exception:
+            db_empty = True
+
+        if db_empty:
+            restored, msg = firebase_sync.restore_from_firebase()
+            if restored:
+                return {"status": "success", "message": "Firebase config saved. Local database was empty, so data has been successfully synced and loaded from Firebase!"}
+            else:
+                return {"status": "success", "message": f"Firebase config saved, but auto-sync failed: {msg}"}
+
         return {"status": "success", "message": "Firebase configuration saved successfully"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

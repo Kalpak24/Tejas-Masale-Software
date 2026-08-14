@@ -3,9 +3,9 @@ import firebase_admin
 from firebase_admin import credentials, db
 import json
 import os
-from database import DB_FILE, get_connection, init_db
+from database import DB_FILE, get_connection, init_db, get_persistent_path
 
-CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "firebase_config.json")
+CONFIG_FILE = get_persistent_path("firebase_config.json")
 
 def save_firebase_config(cred_path, db_url):
     """
