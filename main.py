@@ -517,32 +517,43 @@ def get_static_path():
 app.mount("/", StaticFiles(directory=get_static_path(), html=True), name="static")
 
 def launch_browser(url):
-    # Try to find Chrome
-    chrome_paths = [
-        os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
-        os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
-        os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
-    ]
-    for path in chrome_paths:
-        if os.path.exists(path):
-            try:
-                subprocess.Popen([path, url, "--disable-print-preview"])
-                return
-            except Exception:
-                pass
+    import platform
+    current_os = platform.system()
+    
+    if current_os == "Windows":
+        # Try to find Chrome
+        chrome_paths = [
+            os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+        ]
+        for path in chrome_paths:
+            if os.path.exists(path):
+                try:
+                    subprocess.Popen([path, url, "--disable-print-preview"])
+                    return
+                except Exception:
+                    pass
 
-    # Try to find Edge
-    edge_paths = [
-        os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
-        os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
-    ]
-    for path in edge_paths:
-        if os.path.exists(path):
-            try:
-                subprocess.Popen([path, url, "--disable-features=PrintPreview"])
-                return
-            except Exception:
-                pass
+        # Try to find Edge
+        edge_paths = [
+            os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+            os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+        ]
+        for path in edge_paths:
+            if os.path.exists(path):
+                try:
+                    subprocess.Popen([path, url, "--disable-features=PrintPreview"])
+                    return
+                except Exception:
+                    pass
+    elif current_os == "Darwin":  # macOS
+        # Try to launch Google Chrome with print-preview disabled
+        try:
+            subprocess.Popen(["open", "-a", "Google Chrome", url, "--args", "--disable-print-preview"])
+            return
+        except Exception:
+            pass
 
     # Fallback to default browser
     try:
@@ -553,15 +564,24 @@ def launch_browser(url):
 if __name__ == "__main__":
     # Free port 8000 if it is already in use by another process
     try:
-        import subprocess
-        # Search for process ID listening on port 8000
-        netstat_cmd = "netstat -aon | findstr :8000 | findstr LISTENING"
-        output = subprocess.check_output(netstat_cmd, shell=True).decode()
-        for line in output.strip().split("\n"):
-            parts = line.strip().split()
-            if len(parts) >= 5:
-                pid = parts[-1]
-                subprocess.run(f"taskkill /f /pid {pid}", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        import platform
+        current_os = platform.system()
+        if current_os == "Windows":
+            # Search for process ID listening on port 8000
+            netstat_cmd = "netstat -aon | findstr :8000 | findstr LISTENING"
+            output = subprocess.check_output(netstat_cmd, shell=True).decode()
+            for line in output.strip().split("\n"):
+                parts = line.strip().split()
+                if len(parts) >= 5:
+                    pid = parts[-1]
+                    subprocess.run(f"taskkill /f /pid {pid}", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:  # macOS or Linux
+            # Find and kill process using port 8000
+            pid_bytes = subprocess.check_output(["lsof", "-t", "-i:8000"])
+            pids = pid_bytes.decode().strip().split("\n")
+            for pid in pids:
+                if pid:
+                    subprocess.run(["kill", "-9", pid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass
 
