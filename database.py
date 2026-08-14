@@ -1,9 +1,29 @@
 import sqlite3
 import os
+import sys
+import shutil
 import uuid
 from datetime import datetime, timedelta
 
-DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tejas_masala.db")
+def get_persistent_path(filename):
+    if getattr(sys, 'frozen', False):
+        # Running inside PyInstaller executable. Put files in same directory as the executable.
+        base_dir = os.path.dirname(sys.executable)
+        target_path = os.path.join(base_dir, filename)
+        # If the file does not exist, copy from the bundled temporary resources folder (sys._MEIPASS)
+        if not os.path.exists(target_path):
+            bundled_file = os.path.join(sys._MEIPASS, filename)
+            if os.path.exists(bundled_file):
+                try:
+                    shutil.copy2(bundled_file, target_path)
+                except Exception as e:
+                    print(f"Failed to copy bundled seed file {filename}: {e}")
+        return target_path
+    else:
+        # Running in development environment. Put files in current source directory.
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+
+DB_FILE = get_persistent_path("tejas_masala.db")
 
 def get_connection():
     conn = sqlite3.connect(DB_FILE)
@@ -133,7 +153,7 @@ def log_deleted_record(table_name, record):
     from openpyxl.styles.protection import Protection
     from datetime import datetime
     
-    file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tejas_deleted_data.xlsx")
+    file_path = get_persistent_path("tejas_deleted_data.xlsx")
     
     # 1. Create or load workbook
     is_new = not os.path.exists(file_path)

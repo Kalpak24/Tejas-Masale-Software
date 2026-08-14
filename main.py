@@ -481,7 +481,14 @@ def get_settlements():
         raise HTTPException(status_code=500, detail=str(e))
 
 # Serve SPA Static files
-app.mount("/", StaticFiles(directory="static", html=True), name="static")
+def get_static_path():
+    import sys
+    if getattr(sys, 'frozen', False):
+        return os.path.join(sys._MEIPASS, "static")
+    else:
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+
+app.mount("/", StaticFiles(directory=get_static_path(), html=True), name="static")
 
 def launch_browser(url):
     # Try to find Chrome
@@ -518,8 +525,22 @@ def launch_browser(url):
         pass
 
 if __name__ == "__main__":
+    # Free port 8000 if it is already in use by another process
+    try:
+        import subprocess
+        # Search for process ID listening on port 8000
+        netstat_cmd = "netstat -aon | findstr :8000 | findstr LISTENING"
+        output = subprocess.check_output(netstat_cmd, shell=True).decode()
+        for line in output.strip().split("\n"):
+            parts = line.strip().split()
+            if len(parts) >= 5:
+                pid = parts[-1]
+                subprocess.run(f"taskkill /f /pid {pid}", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
     # Launch browser automatically without print preview
     launch_browser("http://127.0.0.1:8000")
     
     # Run uvicorn server
-    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=False)
+    uvicorn.run(app, host="127.0.0.1", port=8000)
