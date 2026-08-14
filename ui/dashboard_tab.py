@@ -62,28 +62,27 @@ class DashboardTab(QWidget):
         row1_layout.setSpacing(15)
         
         self.card_stock_val = self.create_stat_card("Stock Valuation", "Rs. *****", "Godown: Rs. ***** | Shop: Rs. *****")
+        self.card_today_sales = self.create_stat_card("Today's Sales", "Rs. *****", "Today's total revenue", "#3b82f6")
+        self.card_weekly_sales = self.create_stat_card("Weekly Sales", "Rs. *****", "Last 7 days revenue", "#f97316")
         self.card_sales = self.create_stat_card("Total Sales Revenue", "Rs. *****", "***** sales | ***** items sold")
-        self.card_cust_credit = self.create_stat_card("Customer Credit Balance", "Rs. *****", "Outstanding customer debts")
         
         row1_layout.addWidget(self.card_stock_val)
+        row1_layout.addWidget(self.card_today_sales)
+        row1_layout.addWidget(self.card_weekly_sales)
         row1_layout.addWidget(self.card_sales)
-        row1_layout.addWidget(self.card_cust_credit)
         layout.addLayout(row1_layout)
         
         # Stats Grid (Row 2)
         row2_layout = QHBoxLayout()
         row2_layout.setSpacing(15)
         
+        self.card_cust_credit = self.create_stat_card("Customer Credit Balance", "Rs. *****", "Outstanding customer debts")
         self.card_worker_salary = self.create_stat_card("Worker Salary Owed", "Rs. *****", "Total unpaid wages")
         self.card_worker_credit = self.create_stat_card("Worker Credit Given", "Rs. *****", "Advances outstanding")
         
-        # Add a dummy spacer or placeholder to balance Row 2
-        placeholder = QWidget()
-        placeholder.setStyleSheet("background-color: transparent;")
-        
+        row2_layout.addWidget(self.card_cust_credit)
         row2_layout.addWidget(self.card_worker_salary)
         row2_layout.addWidget(self.card_worker_credit)
-        row2_layout.addWidget(placeholder)
         layout.addLayout(row2_layout)
         
         # Recent Activities Header
@@ -102,7 +101,7 @@ class DashboardTab(QWidget):
         
         self.setLayout(layout)
         
-    def create_stat_card(self, title, value, subtext):
+    def create_stat_card(self, title, value, subtext, value_color="#f97316"):
         card = QWidget()
         card.setObjectName("StatCard")
         card.setStyleSheet("""
@@ -121,7 +120,7 @@ class DashboardTab(QWidget):
         
         lbl_value = QLabel(value)
         lbl_value.setObjectName("StatValue")
-        lbl_value.setStyleSheet("font-size: 24px; font-weight: bold; color: #f97316; margin: 5px 0px;")
+        lbl_value.setStyleSheet(f"font-size: 24px; font-weight: bold; color: {value_color}; margin: 5px 0px;")
         
         lbl_sub = QLabel(subtext)
         lbl_sub.setStyleSheet("font-size: 12px; color: #64748b;")
@@ -188,8 +187,10 @@ class DashboardTab(QWidget):
             self.card_stock_val.lbl_value.setText(f"Rs. {stats['godown_val'] + stats['shop_val']:,.2f}")
             self.card_stock_val.lbl_sub.setText(f"Godowns: Rs. {stats['godown_val']:,.2f} | Shops: Rs. {stats['shop_val']:,.2f}")
             
+            self.card_today_sales.lbl_value.setText(f"Rs. {stats['today_sales']:,.2f}")
+            self.card_weekly_sales.lbl_value.setText(f"Rs. {stats['weekly_sales']:,.2f}")
             self.card_sales.lbl_value.setText(f"Rs. {stats['sales_revenue']:,.2f}")
-            self.card_sales.lbl_sub.setText(f"{stats['sales_count']} sales | {stats['items_sold']} items sold\nWeekly: Rs. {stats['weekly_sales']:,.2f} | Monthly: Rs. {stats['monthly_sales']:,.2f}")
+            self.card_sales.lbl_sub.setText(f"{stats['sales_count']} sales | {stats['items_sold']} items sold")
             
             self.card_cust_credit.lbl_value.setText(f"Rs. {stats['customer_credit']:,.2f}")
             
@@ -199,8 +200,10 @@ class DashboardTab(QWidget):
             self.card_stock_val.lbl_value.setText("Rs. *****")
             self.card_stock_val.lbl_sub.setText("Godowns: Rs. ***** | Shops: Rs. *****")
             
+            self.card_today_sales.lbl_value.setText("Rs. *****")
+            self.card_weekly_sales.lbl_value.setText("Rs. *****")
             self.card_sales.lbl_value.setText("Rs. *****")
-            self.card_sales.lbl_sub.setText("***** sales | ***** items sold\nWeekly: Rs. ***** | Monthly: Rs. *****")
+            self.card_sales.lbl_sub.setText("***** sales | ***** items sold")
             
             self.card_cust_credit.lbl_value.setText("Rs. *****")
             

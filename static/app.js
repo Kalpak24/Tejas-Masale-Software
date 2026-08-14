@@ -46,10 +46,10 @@ document.addEventListener("DOMContentLoaded", () => {
         statsVal: {
             stockVal: document.querySelector("#card-stock-val .stat-value"),
             stockSub: document.querySelector("#card-stock-val .stat-subtext"),
-            salesVal: document.querySelector("#card-sales .stat-value"),
+            salesVal: document.getElementById("val-total-sales"),
             salesSub: document.querySelector("#card-sales .stat-subtext"),
+            dailySalesVal: document.getElementById("val-daily-sales"),
             weeklySalesVal: document.getElementById("val-weekly-sales"),
-            monthlySalesVal: document.getElementById("val-monthly-sales"),
             custCreditVal: document.querySelector("#card-cust-credit .stat-value"),
             workerOwedVal: document.querySelector("#card-worker-salary .stat-value"),
             workerCreditVal: document.querySelector("#card-worker-credit .stat-value")
@@ -627,8 +627,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     el.statsVal.stockSub.innerText = "Godowns: Rs. ***** | Shops: Rs. *****";
                     el.statsVal.salesVal.innerText = "Rs. *****";
                     el.statsVal.salesSub.innerText = "***** sales | ***** items sold";
+                    if (el.statsVal.dailySalesVal) el.statsVal.dailySalesVal.innerText = "Rs. *****";
                     if (el.statsVal.weeklySalesVal) el.statsVal.weeklySalesVal.innerText = "Rs. *****";
-                    if (el.statsVal.monthlySalesVal) el.statsVal.monthlySalesVal.innerText = "Rs. *****";
                     el.statsVal.custCreditVal.innerText = "Rs. *****";
                     el.statsVal.workerOwedVal.innerText = "Rs. *****";
                     el.statsVal.workerCreditVal.innerText = "Rs. *****";
@@ -641,8 +641,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     el.statsVal.stockSub.innerText = `Godowns: Rs. ${formatNum(stats.godown_val)} | Shops: Rs. ${formatNum(stats.shop_val)}`;
                     el.statsVal.salesVal.innerText = `Rs. ${formatNum(stats.sales_revenue)}`;
                     el.statsVal.salesSub.innerText = `${stats.sales_count} sales | ${stats.items_sold} items sold`;
+                    if (el.statsVal.dailySalesVal) el.statsVal.dailySalesVal.innerText = `Rs. ${formatNum(stats.today_sales)}`;
                     if (el.statsVal.weeklySalesVal) el.statsVal.weeklySalesVal.innerText = `Rs. ${formatNum(stats.weekly_sales)}`;
-                    if (el.statsVal.monthlySalesVal) el.statsVal.monthlySalesVal.innerText = `Rs. ${formatNum(stats.monthly_sales)}`;
                     el.statsVal.custCreditVal.innerText = `Rs. ${formatNum(stats.customer_credit)}`;
                     el.statsVal.workerOwedVal.innerText = `Rs. ${formatNum(stats.worker_owed)}`;
                     el.statsVal.workerCreditVal.innerText = `Rs. ${formatNum(stats.worker_advance)}`;
@@ -2161,7 +2161,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const discount = parseFloat(el.numBillDiscount.value) || 0;
         const total = subtotal + gstAmount - discount;
 
-        const watermarkSrc = window.WATERMARK_BASE64 || "logo_watermark.jpg";
+        const watermarkSrc = window.WATERMARK_BASE64 || (window.location.origin + "/logo_watermark.jpg");
 
         // Build printable HTML template
         const htmlContent = `
@@ -2204,6 +2204,8 @@ document.addEventListener("DOMContentLoaded", () => {
             width: 100%;
             height: 100%;
             object-fit: contain;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
         }
         .invoice-content {
             position: relative;
@@ -2232,7 +2234,7 @@ document.addEventListener("DOMContentLoaded", () => {
             body { margin: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .invoice-box { border: none; box-shadow: none; padding: 20px; }
             .watermark {
-                opacity: 0.10;
+                opacity: 0.16;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
@@ -2317,8 +2319,16 @@ document.addEventListener("DOMContentLoaded", () => {
         </div>
     </div>
     <script>
-        window.focus();
-        window.print();
+        function doPrint() {
+            window.focus();
+            window.print();
+        }
+        window.addEventListener('load', () => {
+            setTimeout(doPrint, 300);
+        });
+        if (document.readyState === 'complete') {
+            setTimeout(doPrint, 300);
+        }
         window.onafterprint = function() {
             window.close();
         };

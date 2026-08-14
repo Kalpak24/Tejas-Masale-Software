@@ -633,10 +633,12 @@ def get_dashboard_stats():
         """).fetchall()
         
         total_rev = 0.0
+        today_rev = 0.0
         weekly_rev = 0.0
         monthly_rev = 0.0
         
         now = datetime.now()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         seven_days_ago = now - timedelta(days=7)
         thirty_days_ago = now - timedelta(days=30)
         
@@ -679,12 +681,15 @@ def get_dashboard_stats():
                     dt = now
             
             total_rev += amount
+            if dt >= today_start:
+                today_rev += amount
             if dt >= seven_days_ago:
                 weekly_rev += amount
             if dt >= thirty_days_ago:
                 monthly_rev += amount
                 
         stats['sales_revenue'] = total_rev
+        stats['today_sales'] = today_rev
         stats['weekly_sales'] = weekly_rev
         stats['monthly_sales'] = monthly_rev
         
